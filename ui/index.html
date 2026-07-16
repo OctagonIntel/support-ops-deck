@@ -1,0 +1,2989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OpsDeck</title>
+<script src="marked.min.js" defer></script>
+<style>
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     OPSDECK — warm paper workspace.
+
+     Colour: cream paper surfaces with ink text and a small set of validated
+     data hues (blue/green/amber/violet — CVD-checked against the card
+     surface). One burnt-orange interactive accent. Semantic states are
+     glyph-paired; nothing reads by colour alone.
+
+     Type: Bricolage Grotesque carries structure (headers, numerals, buttons),
+     Source Sans 3 carries prose, Martian Mono is reserved for genuinely
+     machine-shaped text (commands, IDs, timestamps, code).
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  @font-face { font-family:'Bricolage Grotesque'; src:url('assets/fonts/bricolage-grotesque-var.woff2') format('woff2'); font-weight:200 800; font-display:swap; }
+  @font-face { font-family:'Martian Mono'; src:url('assets/fonts/martian-mono-var.woff2') format('woff2'); font-weight:100 800; font-display:swap; }
+  @font-face { font-family:'Source Sans 3'; src:url('assets/fonts/source-sans-3-var.woff2') format('woff2'); font-weight:200 900; font-display:swap; }
+
+  :root {
+    /* Surfaces — warm paper, cards float on the deck */
+    --deck:   #f3f0e9;   /* page */
+    --panel:  #fffdf9;   /* raised: header, cards, ledger */
+    --well:   #ece7db;   /* recessed: inputs, output wells */
+    --line:   #e3ddcd;
+    --line-strong: #c9c1ab;
+
+    /* Ink */
+    --text:  #221f17;
+    --dim:   #5c5748;
+    --faint: #8b8474;
+
+    /* The single interactive accent — focus, selection, live run */
+    --accent:     #d95926;
+    --accent-ink: #ffffff;             /* text on accent fills */
+    --accent-dim: rgba(217,89,38,.10);
+
+    /* Semantic states — glyph-paired everywhere */
+    --esc:  #c33636;   /* Escalated ▲  (also run errors)   */
+    --wait: #b97a00;   /* Waiting on customer ◐            */
+    --bug:  #6b4fc9;   /* Bug confirmed ◆                  */
+    --ok:   #0e8f63;   /* Resolved ●                       */
+    --info: #8b8474;   /* Needs info ○                     */
+
+    /* Data series — validated categorical order, colour follows the entity:
+       opened/created = blue · closed/resolved = green · #support = amber ·
+       automations = violet. Never reassign on filter. */
+    --c1: #2a78d6;
+    --c2: #0e8f63;
+    --c3: #b97a00;
+    --c4: #4a3aa7;
+
+    /* Type */
+    --display: 'Bricolage Grotesque', 'Segoe UI', sans-serif;
+    --body:    'Source Sans 3', 'Segoe UI', sans-serif;
+    --mono:    'Martian Mono', 'Cascadia Code', Consolas, monospace;
+
+    /* Output reading size — Ctrl +/−/0 */
+    --output-scale: 1;
+    --fs-output: calc(15px * var(--output-scale));
+    --measure: 90ch;
+
+    /* Layout */
+    --ledger-w: 300px;
+
+    /* Spacing (4px scale) + radius + motion + shadow */
+    --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px;
+    --r: 10px;
+    --r-sm: 6px;
+    --dur: 150ms;
+    --shadow: 0 1px 2px rgba(80,64,32,.06), 0 2px 8px rgba(80,64,32,.05);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .001ms !important;
+    }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+  body {
+    background: var(--deck);
+    color: var(--text);
+    font: 400 14px/1.55 var(--body);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  input, textarea { font: inherit; color: inherit; }
+
+  [hidden] { display: none !important; }
+
+  :focus { outline: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r); }
+
+  /* Placard — small caps signage used for structural labels */
+  .placard {
+    font: 600 11px/1 var(--display);
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--dim);
+  }
+
+  kbd {
+    font: 500 11px/1 var(--mono);
+    color: var(--dim);
+    background: var(--well);
+    border: 1px solid var(--line-strong);
+    border-bottom-width: 2px;
+    border-radius: var(--r-sm);
+    padding: 2px 5px;
+  }
+
+  /* ═══ Header ═══ */
+  header {
+    display: flex;
+    align-items: center;
+    gap: var(--s4);
+    height: 48px;
+    padding: 0 var(--s4);
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .brand {
+    font: 700 17px/1 var(--display);
+    letter-spacing: .01em;
+    color: var(--text);
+  }
+  .brand small {
+    font: 500 12px/1 var(--display);
+    letter-spacing: .02em;
+    color: var(--faint);
+    margin-left: var(--s2);
+  }
+  header .spacer { flex: 1; }
+
+  .ledger-toggle {
+    display: none;
+    font: 600 12px/1 var(--display);
+    color: var(--dim);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    padding: 6px 10px;
+  }
+  .ledger-toggle:hover { color: var(--text); border-color: var(--faint); }
+
+  .status-chip {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font: 500 12px/1 var(--mono);
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .status-chip .lamp {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  .status-chip[data-state="busy"] .lamp { background: var(--wait); animation: lamp 1.6s ease-in-out infinite; }
+  .status-chip[data-state="busy"] { color: var(--wait); }
+  @keyframes lamp { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+
+  /* ═══ Command deck ═══ */
+  .console {
+    position: relative;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    padding: var(--s3) var(--s4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+    flex-shrink: 0;
+  }
+
+  /* Indeterminate progress bar while a run is live */
+  .runbar {
+    position: absolute;
+    left: 0; right: 0; bottom: -1px;
+    height: 3px;
+    overflow: hidden;
+    display: none;
+    pointer-events: none;
+  }
+  body.running .runbar { display: block; }
+  .runbar::before {
+    content: '';
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 38%;
+    border-radius: 2px;
+    background: var(--accent);
+    animation: runbar 1.3s ease-in-out infinite alternate;
+  }
+  @keyframes runbar {
+    from { left: -10%; }
+    to   { left: 72%; }
+  }
+
+  .cmd-strip {
+    display: flex;
+    gap: var(--s2);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .cmd {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: 8px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    background: var(--panel);
+    transition: border-color var(--dur), background var(--dur), opacity var(--dur), box-shadow var(--dur);
+  }
+  .cmd .num {
+    font: 500 10.5px/1 var(--mono);
+    color: var(--faint);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    padding: 2px 5px;
+  }
+  .cmd .name { font: 500 12.5px/1 var(--mono); color: var(--dim); }
+  .cmd:hover { border-color: var(--faint); box-shadow: var(--shadow); }
+  .cmd:hover .name { color: var(--text); }
+  .cmd[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+  }
+  .cmd[aria-pressed="true"] .name { color: var(--accent); font-weight: 600; }
+  .cmd[aria-pressed="true"] .num  { color: var(--accent); border-color: var(--accent); }
+  .cmd.incompatible { opacity: .4; }
+  .cmd.incompatible:hover { opacity: .75; }
+
+  /* Write commands — amber accents, distinct from the read-only orange */
+  .cmd.write { border-color: rgba(185,122,0,.45); }
+  .cmd.write[aria-pressed="true"] {
+    border-color: var(--wait);
+    background: rgba(185,122,0,.10);
+  }
+  .cmd.write[aria-pressed="true"] .name { color: var(--wait); }
+  .cmd.write[aria-pressed="true"] .num  { color: var(--wait); border-color: var(--wait); }
+
+  .cmd-desc {
+    font: 400 13px/1.4 var(--body);
+    color: var(--dim);
+    margin-left: auto;
+    text-align: right;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .input-row {
+    display: flex;
+    gap: var(--s2);
+    align-items: stretch;
+  }
+  .url-wrap { position: relative; flex: 1; min-width: 0; }
+  .url-input {
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    font: 400 13px/1 var(--mono);
+    padding: 11px 92px 11px 12px;
+    transition: border-color var(--dur);
+  }
+  .url-input::placeholder { color: var(--faint); font-family: var(--body); font-size: 13.5px; }
+  .url-input:focus-visible { outline: none; border-color: var(--accent); }
+  .url-tag {
+    position: absolute;
+    right: 8px; top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  .url-tag[data-type="intercom"], .url-tag[data-type="slack"], .url-tag[data-type="gmail"] { color: var(--ok); }
+  .url-tag[data-type="unknown"] { color: var(--esc); }
+
+  .run-btn {
+    font: 600 14px/1 var(--display);
+    letter-spacing: .01em;
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-radius: var(--r);
+    padding: 0 var(--s4);
+    white-space: nowrap;
+    transition: filter var(--dur), background var(--dur), color var(--dur);
+  }
+  .run-btn:hover:not(:disabled) { filter: brightness(1.08); }
+  .run-btn.write:not(:disabled) { background: var(--wait); color: #fff; }
+  .run-btn:disabled {
+    background: none;
+    color: var(--faint);
+    border: none;
+    cursor: default;
+  }
+  .stop-btn {
+    font: 600 14px/1 var(--display);
+    color: var(--esc);
+    border: 1px solid var(--esc);
+    border-radius: var(--r);
+    padding: 0 var(--s4);
+    white-space: nowrap;
+  }
+  .stop-btn:hover { background: rgba(195,54,54,.08); }
+
+  .aux-row {
+    display: flex;
+    gap: var(--s2);
+    align-items: flex-start;
+  }
+  .aux-field { display: flex; flex-direction: column; gap: var(--s1); flex: 1; min-width: 0; }
+  .aux-field.url2 { display: none; }
+  .aux-field.url2.visible { display: flex; }
+  .aux-input, .aux-textarea {
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    padding: 7px 10px;
+    transition: border-color var(--dur);
+  }
+  .aux-input { font: 400 12.5px/1 var(--mono); }
+  .aux-textarea {
+    font: 400 13.5px/1.5 var(--body);
+    resize: none;
+    height: 35px;
+    overflow: hidden;
+    transition: height var(--dur);
+  }
+  .aux-textarea:focus {
+    height: 92px;
+    overflow-y: auto;
+  }
+  .aux-input::placeholder, .aux-textarea::placeholder { color: var(--faint); font-family: var(--body); font-size: 13px; }
+  .aux-input:focus-visible, .aux-textarea:focus-visible { outline: none; border-color: var(--accent); }
+
+  /* Reusable context chips */
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--panel);
+    transition: border-color var(--dur);
+  }
+  .chip:hover { border-color: var(--faint); }
+  .chip-txt {
+    font: 500 11.5px/1 var(--body);
+    color: var(--dim);
+    padding: 5px 4px 5px 10px;
+  }
+  .chip-txt:hover { color: var(--text); }
+  .chip-x {
+    font: 500 13px/1 var(--body);
+    color: var(--faint);
+    padding: 3px 8px 4px 4px;
+  }
+  .chip-x:hover { color: var(--esc); }
+  .chip-add {
+    font: 500 11.5px/1 var(--body);
+    color: var(--faint);
+    border: 1px dashed var(--line-strong);
+    border-radius: 999px;
+    padding: 5px 10px;
+    transition: border-color var(--dur), color var(--dur);
+  }
+  .chip-add:hover { color: var(--text); border-color: var(--faint); }
+
+  /* Duplicate-run notice */
+  .dup-notice {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    font: 400 12.5px/1.4 var(--body);
+    color: var(--text);
+    background: rgba(185,122,0,.08);
+    border: 1px solid rgba(185,122,0,.4);
+    border-radius: var(--r);
+    padding: 7px 12px;
+  }
+  .dup-notice b { font-variant-numeric: tabular-nums; }
+  .dup-link {
+    font: 600 12px/1 var(--body);
+    color: var(--wait);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .dup-link:hover { color: var(--text); }
+
+  /* ═══ Main: reader + ledger ═══ */
+  main {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  /* ── Output reader ── */
+  .reader {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--deck);
+  }
+
+  .reader-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    padding: var(--s2) var(--s4);
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+    min-height: 38px;
+  }
+  .prompt-line {
+    flex: 1;
+    min-width: 0;
+    font: 400 12px/1.4 var(--mono);
+    color: var(--dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .prompt-line b { color: var(--accent); font-weight: 500; }
+  .elapsed {
+    font: 500 12px/1 var(--mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--dim);
+  }
+  .run-state {
+    font: 600 11px/1 var(--display);
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    padding: 4px 9px;
+    border-radius: var(--r);
+    border: 1px solid currentColor;
+  }
+  .run-state[data-state="running"]   { color: var(--wait); }
+  .run-state[data-state="done"]      { color: var(--ok); }
+  .run-state[data-state="error"]     { color: var(--esc); }
+  .run-state[data-state="cancelled"] { color: var(--faint); }
+
+  .head-btn {
+    font: 600 11px/1 var(--display);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--dim);
+    padding: 5px 9px;
+    border: 1px solid transparent;
+    border-radius: var(--r);
+  }
+  .head-btn:hover { color: var(--text); border-color: var(--line-strong); }
+
+  .reader-body {
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .terminal {
+    font: 400 var(--fs-output)/1.7 var(--body);
+    color: var(--text);
+    max-width: var(--measure);
+    padding: var(--s4) var(--s5) var(--s6);
+  }
+
+  /* markdown */
+  .terminal h1, .terminal h2, .terminal h3 {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s2);
+    font: 700 14px/1.3 var(--display);
+    letter-spacing: .01em;
+    color: var(--text);
+    margin: var(--s5) 0 var(--s2);
+    padding-bottom: var(--s1);
+    border-bottom: 1px solid var(--line);
+  }
+  .terminal h3 { border-bottom: none; color: var(--dim); margin-bottom: var(--s1); }
+  .terminal p  { margin: var(--s2) 0; }
+  .terminal ul, .terminal ol { margin: var(--s2) 0 var(--s2) 22px; }
+  .terminal li { margin: 3px 0; }
+  .terminal li::marker { color: var(--faint); }
+  .terminal strong { font-weight: 700; color: var(--text); }
+  .terminal a { color: var(--accent); text-decoration: none; border-bottom: 1px solid transparent; }
+  .terminal a:hover { border-bottom-color: var(--accent); }
+  .terminal hr { border: none; border-top: 1px solid var(--line); margin: var(--s4) 0; }
+  .terminal blockquote {
+    border-left: 3px solid var(--line-strong);
+    padding: 2px var(--s3);
+    margin: var(--s2) 0;
+    color: var(--dim);
+  }
+  .terminal code {
+    font: 400 calc(var(--fs-output) * .86)/1.5 var(--mono);
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    padding: 1px 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .terminal pre {
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    padding: var(--s3);
+    margin: var(--s2) 0;
+    overflow-x: auto;
+  }
+  .terminal pre code { background: none; border: none; padding: 0; }
+  .terminal table {
+    border-collapse: collapse;
+    margin: var(--s3) 0;
+    font-size: calc(var(--fs-output) * .93);
+  }
+  .terminal th {
+    font: 600 11px/1.3 var(--display);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--dim);
+    text-align: left;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .terminal td { padding: 5px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+
+  /* Structured output sections — one copy button per section */
+  .out-section { position: relative; }
+  .sec-copy {
+    margin-left: auto;
+    flex-shrink: 0;
+    font: 600 10.5px/1 var(--display);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--faint);
+    border: 1px solid transparent;
+    border-radius: var(--r-sm);
+    padding: 3px 8px;
+    opacity: .6;
+    transition: opacity var(--dur), color var(--dur), border-color var(--dur);
+  }
+  .out-section:hover .sec-copy { opacity: 1; }
+  .sec-copy:hover { color: var(--text); border-color: var(--line-strong); }
+  .sec-copy.copied { color: var(--ok); border-color: var(--ok); opacity: 1; }
+  .sec-copy.floating {
+    position: absolute;
+    top: var(--s2);
+    right: 0;
+  }
+  .draft-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    font: 600 13px/1 var(--display);
+    color: var(--accent-ink);
+    background: var(--accent);
+    border-radius: var(--r);
+    padding: 9px 14px;
+    margin: var(--s3) 0 var(--s2);
+    transition: filter var(--dur);
+  }
+  .draft-copy:hover { filter: brightness(1.08); }
+  .draft-copy.copied { background: var(--ok); }
+
+  /* click-to-copy ticket keys */
+  .copyable {
+    font: 500 calc(var(--fs-output) * .86)/1 var(--mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    background: var(--well);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    padding: 1px 5px;
+    cursor: copy;
+    white-space: nowrap;
+    transition: border-color var(--dur);
+  }
+  .copyable:hover, .copyable:focus-visible { border-color: var(--accent); }
+  .copyable.copied { border-color: var(--ok); color: var(--ok); }
+
+  .stderr-block {
+    margin: var(--s3) var(--s5);
+    max-width: var(--measure);
+    padding: var(--s3);
+    background: rgba(195,54,54,.06);
+    border: 1px solid var(--esc);
+    border-radius: var(--r);
+    font: 400 12px/1.6 var(--mono);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .stderr-block::before {
+    content: 'stderr';
+    display: block;
+    font: 600 11px/1 var(--display);
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--esc);
+    margin-bottom: var(--s2);
+  }
+
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s3);
+    padding: var(--s6);
+    text-align: center;
+  }
+  .empty-state h2 { font: 600 16px/1.5 var(--display); color: var(--text); }
+  .empty-state p  { font: 400 13px/1.8 var(--body); color: var(--dim); max-width: 440px; }
+  .empty-state p .hint { white-space: nowrap; }
+
+  /* ═══ Run ledger — the signature ═══ */
+  .resizer {
+    width: 5px;
+    cursor: col-resize;
+    background: transparent;
+    border-left: 1px solid var(--line);
+    flex-shrink: 0;
+    transition: background var(--dur);
+  }
+  .resizer:hover, .resizer.dragging { background: var(--accent-dim); border-left-color: var(--accent); }
+
+  .ledger {
+    width: var(--ledger-w);
+    flex-shrink: 0;
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .ledger-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: var(--s2) var(--s3);
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+    min-height: 38px;
+  }
+  .ledger-head .placard { flex-shrink: 0; }
+  .ledger-count { font: 500 10.5px/1 var(--mono); color: var(--faint); font-variant-numeric: tabular-nums; }
+  .ledger-filter {
+    flex: 1;
+    min-width: 40px;
+    background: var(--deck);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    font: 400 12px/1 var(--mono);
+    padding: 5px 8px;
+  }
+  .ledger-filter::placeholder { color: var(--faint); font-family: var(--body); }
+  .ledger-filter:focus-visible { outline: none; border-color: var(--accent); }
+
+  .ledger-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--s1) 0 var(--s4);
+  }
+
+  .run-row {
+    display: block;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    padding: var(--s2) var(--s3) var(--s2) 10px;
+    border-left: 3px solid var(--row-color, var(--line));
+    position: relative;
+    transition: background var(--dur);
+  }
+  .run-row:hover, .run-row:focus-visible { background: var(--deck); outline: none; }
+  .run-row[aria-selected="true"] { background: var(--accent-dim); border-left-color: var(--accent); }
+  .run-row + .run-row { border-top: 1px solid var(--line); }
+
+  .rr-line1 {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s2);
+    font-variant-numeric: tabular-nums;
+  }
+  .rr-time { font: 500 11px/1.4 var(--mono); color: var(--faint); flex-shrink: 0; }
+  .rr-cmd  { font: 600 12.5px/1.4 var(--body); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rr-dur  { font: 500 11px/1.4 var(--mono); margin-left: auto; color: var(--faint); flex-shrink: 0; }
+
+  .rr-line2 {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s2);
+    margin-top: 3px;
+    padding-left: 42px;
+    font: 500 10.5px/1.4 var(--mono);
+  }
+  .rr-outcome {
+    color: var(--row-color, var(--dim));
+    letter-spacing: .04em;
+    flex-shrink: 0;
+  }
+  .rr-url {
+    color: var(--faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;        /* show the tail of the URL — the ID end */
+    text-align: left;
+  }
+  .rr-label {
+    font: 400 11px/1.4 var(--body);
+    color: var(--dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rr-err {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin-top: 3px;
+    padding-left: 42px;
+    font: 400 10.5px/1.4 var(--mono);
+    color: var(--esc);
+    min-width: 0;
+  }
+  .rr-err .rr-reason { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rr-retry {
+    flex-shrink: 0;
+    font: 600 10px/1 var(--display);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--esc);
+    border: 1px solid var(--esc);
+    border-radius: var(--r-sm);
+    padding: 3px 7px;
+  }
+  .rr-retry:hover { background: rgba(195,54,54,.08); }
+
+  .run-row.live { border-left-color: var(--wait); }
+  .run-row.live .rr-dur, .run-row.live .rr-outcome { color: var(--wait); }
+  .run-row.committed { animation: commit .9s ease-out; }
+  @keyframes commit {
+    from { background: var(--accent-dim); }
+    to   { background: transparent; }
+  }
+
+  .rr-actions {
+    position: absolute;
+    right: var(--s2);
+    top: var(--s2);
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+    background: var(--panel);
+    border-radius: var(--r);
+    transition: opacity var(--dur);
+  }
+  .run-row:hover .rr-actions, .run-row:focus-within .rr-actions { opacity: 1; }
+  .rr-btn {
+    width: 22px; height: 22px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--dim);
+    border-radius: var(--r-sm);
+  }
+  .rr-btn:hover { color: var(--text); background: var(--well); }
+  .rr-btn.danger:hover { color: var(--esc); }
+  .rr-btn svg { width: 13px; height: 13px; }
+
+  .ledger-empty {
+    padding: var(--s5) var(--s4);
+    font: 400 12.5px/1.7 var(--body);
+    color: var(--faint);
+    text-align: center;
+  }
+
+  /* ═══ Write-command preview — writes never fire without explicit confirm ═══ */
+  .scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(64,52,28,.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+    padding: var(--s4);
+  }
+  .preview {
+    width: min(560px, 100%);
+    background: var(--panel);
+    border: 1px solid rgba(185,122,0,.5);
+    border-radius: 14px;
+    padding: var(--s5);
+    box-shadow: 0 24px 64px rgba(64,52,28,.25);
+  }
+  .pv-title {
+    font: 700 14px/1.3 var(--display);
+    letter-spacing: .01em;
+    color: var(--wait);
+    margin-bottom: var(--s2);
+  }
+  .pv-blurb { font: 400 13.5px/1.5 var(--body); color: var(--text); margin-bottom: var(--s3); }
+  .pv-row {
+    display: flex;
+    gap: var(--s3);
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+  }
+  .pv-key { flex: 0 0 118px; padding-top: 2px; }
+  .pv-val {
+    flex: 1;
+    min-width: 0;
+    font: 400 12px/1.5 var(--mono);
+    color: var(--text);
+    word-break: break-all;
+    white-space: pre-wrap;
+  }
+  .pv-note {
+    margin-top: var(--s3);
+    font: 400 12.5px/1.5 var(--body);
+    color: var(--dim);
+  }
+  .pv-actions {
+    display: flex;
+    gap: var(--s2);
+    justify-content: flex-end;
+    margin-top: var(--s4);
+  }
+  .pv-confirm {
+    font: 600 13.5px/1 var(--display);
+    background: var(--wait);
+    color: #fff;
+    border-radius: var(--r);
+    padding: 10px 16px;
+    transition: filter var(--dur);
+  }
+  .pv-confirm:hover { filter: brightness(1.08); }
+  .pv-cancel {
+    font: 600 13.5px/1 var(--display);
+    color: var(--dim);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    padding: 10px 16px;
+  }
+  .pv-cancel:hover { color: var(--text); border-color: var(--faint); }
+
+  /* ═══ Toast ═══ */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    background: var(--text);
+    color: var(--panel);
+    padding: 8px var(--s3);
+    border-radius: var(--r);
+    font: 500 13px/1 var(--body);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur), transform var(--dur);
+    z-index: 100;
+  }
+  .toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ═══ Dashboard view ═══ */
+  .view-toggle {
+    display: flex;
+    gap: 2px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    padding: 2px;
+  }
+  .vt-btn {
+    font: 600 12px/1 var(--display);
+    letter-spacing: .01em;
+    color: var(--dim);
+    padding: 5px 11px;
+    border-radius: calc(var(--r) - 2px);
+  }
+  .vt-btn:hover { color: var(--text); }
+  .vt-btn[aria-selected="true"] { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+
+  body.view-dash .console, body.view-dash main { display: none; }
+  .dash { display: none; }
+  body.view-dash .dash {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--s4) var(--s5) var(--s6);
+  }
+  .dash-inner { max-width: 1220px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s4); }
+
+  .dash-row { display: grid; gap: var(--s3); }
+  /* auto-fill (not -fit): cards keep a sane width even when sources are down */
+  .dash-row.stats  { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+  @media (min-width: 1280px) { .dash-row.stats { grid-template-columns: repeat(5, 1fr); } }
+  .dash-row.charts { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .dash-row.split  { grid-template-columns: 1fr 1fr; align-items: start; }
+  .dash-row.split3 { grid-template-columns: 2.4fr 1fr 1fr; align-items: stretch; }
+  .dash-row.now    { grid-template-columns: 1.4fr 1fr 1fr; align-items: stretch; }
+  .dash-row.charts .dash-card { min-height: 156px; display: flex; flex-direction: column; }
+  .dash-row.charts .att-empty, .dash-row.split3 .att-empty, .dash-row.now .att-empty { margin: auto 0; }
+  .dash-row.charts svg + .chart-legend, .dash-chart .chart-legend { margin-top: auto; }
+  @media (max-width: 1100px) { .dash-row.split3, .dash-row.now { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 900px) { .dash-row.split, .dash-row.split3, .dash-row.now { grid-template-columns: 1fr; } }
+
+  .dash-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: var(--s3) var(--s4);
+    min-width: 0;
+    box-shadow: var(--shadow);
+    transition: border-color var(--dur);
+  }
+  .dash-card:hover { border-color: var(--line-strong); }
+  .dash-card > .placard { display: block; margin-bottom: var(--s2); }
+  .dash-row.stats .dash-card { display: flex; flex-direction: column; min-height: 116px; padding: var(--s4); }
+  .dash-row.stats .stat-sub { margin-top: auto; padding-top: 6px; }
+  .stat-top { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s3); min-width: 0; }
+  .spark { width: 76px; height: 26px; flex-shrink: 0; margin-bottom: 5px; }
+  @media (max-width: 1279px) { .spark { width: 56px; } }
+  .stat-num { font: 700 34px/1.05 var(--display); color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .stat-num .unit { font: 600 17px/1 var(--display); color: var(--dim); margin-left: 1px; }
+  .stat-num.na { color: var(--faint); font-weight: 500; }
+  .stat-sub { font: 400 11.5px/1.5 var(--body); color: var(--faint); margin-top: 2px; }
+  .delta-chip {
+    display: inline-block;
+    font: 600 10.5px/1 var(--display);
+    border-radius: 999px;
+    padding: 3px 7px;
+    margin-right: 3px;
+    font-variant-numeric: tabular-nums;
+  }
+  .delta-chip.good { color: #006300; background: rgba(14,143,99,.12); }
+  .delta-chip.bad  { color: #8a5600; background: rgba(185,122,0,.14); }
+  .delta-chip.flat { color: var(--dim); background: var(--well); }
+
+  .team-row:not(.head):nth-child(even) { background: rgba(80,64,32,.03); }
+  .team-row:not(.head):hover { background: var(--accent-dim); }
+
+  .dash-chart svg { width: 100%; height: 96px; display: block; }
+  .chart-legend { display: flex; gap: var(--s3); margin-top: var(--s1); font: 500 10.5px/1 var(--body); color: var(--faint); }
+  .chart-legend .k { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+
+  /* Hover tooltip for chart marks — one floating div, fed by data-tip */
+  .chart-tip {
+    position: fixed;
+    z-index: 300;
+    pointer-events: none;
+    background: var(--text);
+    color: var(--panel);
+    font: 500 11.5px/1.4 var(--body);
+    border-radius: var(--r-sm);
+    padding: 5px 9px;
+    max-width: 260px;
+    opacity: 0;
+    transition: opacity 80ms;
+    font-variant-numeric: tabular-nums;
+  }
+  .chart-tip.visible { opacity: 1; }
+  [data-tip] { cursor: default; }
+  svg rect[data-tip]:hover, svg circle[data-tip]:hover { opacity: 1; filter: brightness(1.1); }
+
+  .auto-row {
+    display: grid;
+    grid-template-columns: minmax(120px, 1.3fr) minmax(90px, 1fr) repeat(3, minmax(52px, .6fr)) auto;
+    gap: var(--s2);
+    align-items: center;
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    font: 400 12.5px/1.4 var(--body);
+    font-variant-numeric: tabular-nums;
+    min-width: 0;
+  }
+  .auto-row.head { border-top: none; padding-top: 0; }
+  .auto-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .auto-name { font: 500 12px/1.4 var(--mono); color: var(--text); }
+  .auto-dim { color: var(--dim); }
+  .auto-last { color: var(--dim); }
+  .auto-last .g { margin-right: 4px; }
+  .auto-open {
+    font: 600 10px/1 var(--display);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--dim);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    padding: 4px 8px;
+    justify-self: end;
+  }
+  .auto-open:hover { color: var(--accent); border-color: var(--accent); }
+
+  .dash-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    padding: 0 2px;
+  }
+  .dash-sect {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font: 700 12.5px/1 var(--display);
+    letter-spacing: .01em;
+    color: var(--text);
+    margin-top: var(--s2);
+  }
+  .dash-sect::before { content: ''; width: 8px; height: 8px; border-radius: 3px; background: var(--accent); }
+  .dash-sect::after { content: ''; flex: 1; height: 1px; background: var(--line); margin-left: var(--s2); }
+  .card-x {
+    position: absolute;
+    top: 6px; right: 6px;
+    width: 20px; height: 20px;
+    display: flex; align-items: center; justify-content: center;
+    font: 600 13px/1 var(--body);
+    color: var(--esc);
+    border: 1px solid var(--esc);
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    z-index: 2;
+  }
+  .card-x:hover { background: rgba(195,54,54,.1); }
+  .hid-chip {
+    font: 500 11px/1 var(--body);
+    color: var(--dim);
+    border: 1px dashed var(--line-strong);
+    border-radius: 999px;
+    padding: 5px 10px;
+  }
+  .hid-chip:hover { color: var(--text); border-color: var(--accent); }
+  .team-row.head [data-ts] { cursor: pointer; }
+  .team-row.head [data-ts]:hover { color: var(--text); }
+  .delta-up { color: var(--wait); }
+  .delta-down { color: var(--ok); }
+  .p-pill {
+    font: 600 11.5px/1 var(--display);
+    color: var(--dim);
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-variant-numeric: tabular-nums;
+    transition: border-color var(--dur), color var(--dur);
+  }
+  .p-pill:hover { color: var(--text); border-color: var(--faint); }
+  .p-pill[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-dim); }
+
+  .detail-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: var(--s4);
+    max-height: 300px;
+    overflow-y: auto;
+    padding-right: var(--s1);
+  }
+  .detail-grid > div > .placard { display: block; margin-bottom: var(--s2); }
+  .detail-grid > div { border-left: 1px solid var(--line); padding-left: var(--s4); min-width: 0; }
+  .detail-grid > div:first-child { border-left: none; padding-left: 0; }
+  .kv-row {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--s2);
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+    font: 400 12.5px/1.4 var(--body);
+    color: var(--dim);
+  }
+  .kv-row:first-of-type { border-top: none; }
+  .kv-row b { font: 600 12.5px/1.4 var(--body); color: var(--text); font-variant-numeric: tabular-nums; }
+
+  .bl-row.tag { grid-template-columns: minmax(90px, 135px) 1fr 34px; }
+  .bl-row.tag > span:first-child { white-space: normal; line-height: 1.25; overflow-wrap: break-word; }
+  .bl-row {
+    display: grid;
+    grid-template-columns: 52px 1fr 40px;
+    gap: var(--s2);
+    align-items: center;
+    padding: 6px 0;
+    font: 400 11.5px/1.2 var(--body);
+    font-variant-numeric: tabular-nums;
+    color: var(--dim);
+  }
+  .bl-bar { height: 12px; border-radius: 4px; background: var(--c1); min-width: 2px; }
+  .bl-row.hot .bl-bar { background: var(--esc); }
+  .bl-row.hot { color: var(--esc); }
+  .bl-count { text-align: right; font-weight: 600; color: var(--text); }
+  .bl-note { margin-top: var(--s2); font: 400 12px/1.5 var(--body); color: var(--faint); }
+
+  .team-row {
+    display: grid;
+    grid-template-columns: minmax(105px, 1.4fr) repeat(6, minmax(42px, .62fr));
+    gap: var(--s2);
+    align-items: center;
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+    font: 400 12.5px/1.4 var(--body);
+    font-variant-numeric: tabular-nums;
+    min-width: 0;
+  }
+  .team-row.head { border-top: none; padding-top: 0; }
+  .team-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .team-row .t-name { color: var(--text); font-weight: 600; font-size: 12.5px; }
+  .team-row .t-dim { color: var(--dim); }
+  .team-row.unassigned .t-name { color: var(--wait); }
+
+  .att-row {
+    display: flex;
+    gap: var(--s2);
+    align-items: baseline;
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    min-width: 0;
+    font: 400 12.5px/1.45 var(--body);
+  }
+  .att-row:first-of-type { border-top: none; }
+  .att-src {
+    font: 600 9.5px/1 var(--display);
+    letter-spacing: .05em;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    padding: 3px 5px;
+    color: var(--dim);
+    flex-shrink: 0;
+  }
+  .att-age { font: 600 11px/1 var(--display); color: var(--esc); flex-shrink: 0; min-width: 30px; font-variant-numeric: tabular-nums; }
+  a.att-txt {
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: none;
+    min-width: 0;
+  }
+  a.att-txt:hover { color: var(--accent); }
+  .att-empty { padding: var(--s3) 0; font: 400 12.5px/1.5 var(--body); color: var(--faint); }
+  .att-who { margin-left: auto; flex-shrink: 0; font: 400 11px/1 var(--body); color: var(--faint); }
+
+  /* Urgency segment bar — one bar, three labelled segments */
+  .seg-bar { display: flex; height: 14px; border-radius: 5px; overflow: hidden; gap: 2px; margin: var(--s2) 0 var(--s1); }
+  .seg-bar span { min-width: 3px; }
+  .seg-legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); font: 500 11px/1.4 var(--body); color: var(--dim); font-variant-numeric: tabular-nums; }
+  .seg-legend .k { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+
+  .dash-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s3);
+    align-items: center;
+    font: 500 11.5px/1 var(--body);
+    color: var(--faint);
+    padding: var(--s1) 2px;
+  }
+  .src-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    padding: 5px 10px;
+    cursor: default;
+  }
+  .src-chip .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+  .src-chip[data-st="ok"] .lamp { background: var(--ok); }
+  .src-chip[data-st="missing-auth"] .lamp { background: var(--wait); }
+  .src-chip[data-st="error"] .lamp { background: var(--esc); }
+  .dash-name-input {
+    width: 110px;
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    font: 400 11.5px/1 var(--body);
+    padding: 5px 8px;
+  }
+  .dash-name-input:focus-visible { outline: none; border-color: var(--accent); }
+  .dash-pending {
+    padding: var(--s5);
+    text-align: center;
+    font: 400 13.5px/1.7 var(--body);
+    color: var(--dim);
+  }
+
+  /* ═══ Scrollbars ═══ */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--faint); }
+
+  /* ═══ Responsive — narrow laptop split-screen ═══ */
+  @media (max-width: 1020px) {
+    .resizer { display: none; }
+    .ledger {
+      position: fixed;
+      top: 48px; right: 0; bottom: 0;
+      width: min(320px, 85vw);
+      border-left: 1px solid var(--line);
+      transform: translateX(100%);
+      transition: transform 160ms ease;
+      z-index: 50;
+      box-shadow: -12px 0 32px rgba(64,52,28,.18);
+    }
+    body.ledger-open .ledger { transform: translateX(0); }
+    .ledger-toggle { display: block; }
+    .cmd-desc { display: none; }
+  }
+  @media (max-width: 760px) {
+    .aux-row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">OpsDeck <small>support ops</small></div>
+  <nav class="view-toggle" role="tablist" aria-label="View">
+    <button class="vt-btn" id="viewConsoleBtn" type="button" role="tab" aria-selected="true">Console</button>
+    <button class="vt-btn" id="viewDashBtn" type="button" role="tab" aria-selected="false">Dashboard</button>
+  </nav>
+  <div class="spacer"></div>
+  <button class="ledger-toggle" id="ledgerToggle" type="button" aria-expanded="false">Ledger</button>
+  <div class="status-chip" id="statusChip" role="status" aria-live="polite" data-state="idle">
+    <span class="lamp" aria-hidden="true"></span>
+    <span id="statusText">Ready</span>
+  </div>
+</header>
+
+<!-- ═══ Command deck ═══ -->
+<section class="console" aria-label="Command deck">
+  <div class="cmd-strip" role="listbox" aria-label="Commands" id="cmdStrip"></div>
+
+  <div class="input-row">
+    <div class="url-wrap">
+      <input class="url-input" id="urlInput" type="text"
+             placeholder="Paste an Intercom or Slack URL to start"
+             autocomplete="off" spellcheck="false" aria-label="Conversation URL" />
+      <span class="url-tag placard" id="urlTag" hidden></span>
+    </div>
+    <button class="run-btn" id="runBtn" type="button" disabled>Run</button>
+    <button class="stop-btn" id="stopBtn" type="button" hidden>Stop run</button>
+  </div>
+
+  <div class="dup-notice" id="dupNotice" hidden></div>
+
+  <div class="aux-row">
+    <div class="aux-field url2" id="url2Field">
+      <label class="placard" for="url2Input">Slack thread — optional</label>
+      <input class="aux-input" id="url2Input" type="text"
+             placeholder="https://your-workspace.slack.com/archives/…"
+             autocomplete="off" spellcheck="false" />
+    </div>
+    <div class="aux-field">
+      <label class="placard" for="specsInput">Context for the run — optional</label>
+      <textarea class="aux-textarea" id="specsInput" rows="1"
+                placeholder="e.g. EU region, focus on the Jira integration, priority High"></textarea>
+      <div class="chip-row" id="chipRow"></div>
+    </div>
+  </div>
+
+  <div class="runbar" aria-hidden="true"></div>
+</section>
+
+<!-- ═══ Reader + ledger ═══ -->
+<main>
+  <section class="reader" aria-label="Output">
+    <div class="reader-head" id="readerHead" hidden>
+      <span class="prompt-line" id="promptLine"></span>
+      <span class="elapsed" id="elapsed" hidden>00:00</span>
+      <span class="run-state" id="runState" data-state="running">Running</span>
+      <button class="head-btn" id="retryBtn" type="button" hidden>Retry</button>
+      <button class="head-btn" id="copyOutputBtn" type="button">Copy output</button>
+      <button class="head-btn" id="clearBtn" type="button">Clear</button>
+    </div>
+
+    <div class="empty-state" id="emptyState">
+      <h2>Paste an Intercom or Slack URL to start.</h2>
+      <p><span class="hint"><kbd>/</kbd> focuses the URL field</span> &nbsp;·&nbsp; <span class="hint"><kbd>1</kbd>–<kbd>6</kbd> picks a command</span> &nbsp;·&nbsp; <span class="hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs it</span><br>
+         <span class="hint"><kbd>↑</kbd> recalls the last URL</span> &nbsp;·&nbsp; <span class="hint"><kbd>Esc</kbd> stops a run</span> &nbsp;·&nbsp; <span class="hint"><kbd>Ctrl</kbd>+<kbd>±</kbd> text size</span></p>
+    </div>
+
+    <div class="reader-body" id="readerBody" hidden>
+      <div class="terminal" id="terminal"></div>
+    </div>
+  </section>
+
+  <div class="resizer" id="resizer" role="separator" aria-orientation="vertical"
+       aria-label="Drag to resize ledger" tabindex="0"></div>
+
+  <aside class="ledger" id="ledger" aria-label="Run ledger">
+    <div class="ledger-head">
+      <span class="placard">Run ledger</span>
+      <span class="ledger-count" id="ledgerCount"></span>
+      <input class="ledger-filter" id="ledgerFilter" type="search" placeholder="Filter runs" />
+      <button class="head-btn" id="clearAllBtn" type="button" title="Clear the whole ledger">Clear</button>
+    </div>
+    <div class="ledger-list" id="ledgerList" role="list"></div>
+  </aside>
+</main>
+
+<!-- ═══ Dashboard ═══ -->
+<section class="dash" id="dashView" aria-label="Team dashboard">
+  <div class="dash-inner" id="dashInner">
+    <div class="dash-pending">Loading metrics…</div>
+  </div>
+</section>
+
+<div class="scrim" id="previewScrim" hidden>
+  <div class="preview" role="dialog" aria-modal="true" aria-labelledby="pvTitle">
+    <h2 class="pv-title" id="pvTitle"></h2>
+    <p class="pv-blurb" id="pvBlurb"></p>
+    <div id="pvRows"></div>
+    <p class="pv-note">Review what will be sent. Nothing is created until you confirm.</p>
+    <div class="pv-actions">
+      <button class="pv-cancel" id="pvCancel" type="button">Cancel</button>
+      <button class="pv-confirm" id="pvConfirm" type="button">Confirm &amp; Run</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+// Commands — order is the hotkey order. Each id maps to commands/<id>.md
+// (see config.json commandsDir) — bring your own Claude Code playbooks.
+// ═══════════════════════════════════════════════════════════════════════════
+const COMMANDS = [
+  { id: 'triage',        action: 'Run triage',      desc: 'Classify the issue and recommend the next action',
+    urlTypes: ['intercom', 'slack'],          requiresUrl: true,  destructive: false },
+  { id: 'check-issue',   action: 'Run check',       desc: 'Find the on-call dev and draft the #support post',
+    urlTypes: ['intercom'],                   requiresUrl: true,  destructive: false },
+  { id: 'create-ticket', action: 'Create ticket',   desc: 'Jira ticket from the conversation, screenshots attached',
+    urlTypes: ['intercom'],                   requiresUrl: true,  destructive: true, hasSecondUrl: true,
+    confirm: 'This creates a real Jira ticket. Continue?' },
+  { id: 'draft',         action: 'Draft reply',     desc: 'Draft a reply in Intercom, Slack or Gmail',
+    urlTypes: ['intercom', 'slack', 'gmail'], requiresUrl: true,  destructive: false },
+  { id: 'slack-create',  action: 'Create channels', desc: 'Create customer channels from kick-off threads',
+    urlTypes: [],                             requiresUrl: false, destructive: true,
+    confirm: 'This creates real Slack channels and replies to threads. Continue?' },
+  { id: 'slack-metrics', action: 'Pull #support data', desc: 'Refresh dashboard Slack metrics via the Slack MCP (read-only)',
+    urlTypes: [],                             requiresUrl: false, destructive: false },
+];
+
+// Outcomes — semantic states read from finished output. Glyph-paired: no
+// state is distinguished by colour alone.
+const OUTCOMES = {
+  esc:     { glyph: '▲', label: 'Escalated',           color: 'var(--esc)'  },
+  wait:    { glyph: '◐', label: 'Waiting on customer', color: 'var(--wait)' },
+  bug:     { glyph: '◆', label: 'Bug confirmed',       color: 'var(--bug)'  },
+  ok:      { glyph: '●', label: 'Resolved',            color: 'var(--ok)'   },
+  info:    { glyph: '○', label: 'Needs info',          color: 'var(--info)' },
+  done:    { glyph: '■', label: 'Done',                color: 'var(--ok)'   },
+  error:   { glyph: '✕', label: 'Failed',              color: 'var(--esc)'  },
+  stopped: { glyph: '□', label: 'Stopped',             color: 'var(--faint)'},
+  running: { glyph: '◌', label: 'Running',             color: 'var(--wait)'},
+};
+
+function detectOutcome(h) {
+  if (h.status === 'running')   return 'running';
+  if (h.status === 'error')     return 'error';
+  if (h.status === 'cancelled') return 'stopped';
+  // Semantic outcomes are triage taxonomy — other commands mention words like
+  // "escalate" incidentally, so they only ever report their lifecycle state.
+  if (h.command !== 'triage')   return 'done';
+  const tail = (h.output || '').slice(-6000).toLowerCase();
+  if (/confirmed bug|bug confirmed/.test(tail))                       return 'bug';
+  if (/escalat(e|ed|ing|ion)/.test(tail))                             return 'esc';
+  if (/waiting on (the )?customer|awaiting (the )?customer/.test(tail)) return 'wait';
+  if (/needs? (more )?info/.test(tail))                               return 'info';
+  if (/resolved|not a bug|no bug|expected behaviou?r/.test(tail))     return 'ok';
+  return 'done';
+}
+
+const ICONS = {
+  replay: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a7 7 0 0 1 12-3l2 2"/><path d="M17 3v4h-4"/><path d="M17 14a7 7 0 0 1-12 3l-2-2"/><path d="M3 17v-4h4"/></svg>',
+  trash:  '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h14M7 5V3h6v2M6 5l1 12h6l1-12"/></svg>',
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Persistence
+// ═══════════════════════════════════════════════════════════════════════════
+const PREFS_KEY = 'opsdeck.prefs.v1';
+const CLIENT_ID_KEY = 'opsdeck.clientId';
+
+function loadPrefs() {
+  try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; }
+  catch { return {}; }
+}
+function savePrefs(patch) {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...loadPrefs(), ...patch })); } catch {}
+}
+function getClientId() {
+  let id = localStorage.getItem(CLIENT_ID_KEY);
+  if (!id) {
+    id = 'c_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    localStorage.setItem(CLIENT_ID_KEY, id);
+  }
+  return id;
+}
+const CLIENT_ID = getClientId();
+
+// ═══════════════════════════════════════════════════════════════════════════
+// State
+// ═══════════════════════════════════════════════════════════════════════════
+let historyData = [];
+let currentRunId = null;
+let runningCmdId = null;
+let runStartedAt = null;
+let elapsedTimer = null;
+let selectedCmd = null;
+let selectedHistoryId = null;
+let currentUrlType = null;
+let currentAbort = null;
+let justCommittedId = null;   // ledger row that gets the commit sweep
+let cmdEls = new Map();
+
+// Streamed output — settled blocks render once; only the trailing block
+// re-parses per frame, so selection over settled content survives.
+let streamBlocks = [];
+let streamTrailing = '';
+let stderrBuffer = '';
+let renderPending = false;
+let liveRun = null;           // {command, url} while running — shown in ledger
+let finalRendered = false;    // true once structured sections replace the stream
+let lastRunParams = null;     // {command, url, url2, specs} — powers Retry
+let previewOpen = false;
+let pendingRun = null;        // deferred write awaiting Confirm & Run
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Utilities
+// ═══════════════════════════════════════════════════════════════════════════
+const $ = id => document.getElementById(id);
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('visible');
+  clearTimeout(t._hideTimer);
+  t._hideTimer = setTimeout(() => t.classList.remove('visible'), 1800);
+}
+
+function setStatus(state, text) {
+  $('statusChip').dataset.state = state;
+  $('statusText').textContent = text;
+}
+
+function debounce(fn, ms) {
+  let h;
+  return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); };
+}
+
+function fmtClock(iso) {
+  const d = new Date(iso);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function fmtDur(ms) {
+  if (ms == null) return '—';
+  const s = Math.round(ms / 1000);
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    document.body.removeChild(ta);
+    return ok;
+  }
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// URL detection
+// ═══════════════════════════════════════════════════════════════════════════
+function parseUrlMeta(val) {
+  if (!val) return null;
+  if (val.includes('intercom.com') || val.includes('app.intercom.io')) {
+    const m = val.match(/conversations?\/(\d+)/) || val.match(/(\d{6,})/);
+    return { type: 'intercom', id: m ? m[1] : null };
+  }
+  if (val.includes('slack.com')) {
+    const m = val.match(/archives\/([A-Z0-9]+)(?:\/p(\d+))?/i);
+    return { type: 'slack', id: m ? m[1] + (m[2] ? ' · …' + m[2].slice(-6) : '') : null };
+  }
+  if (val.includes('mail.google.com')) return { type: 'gmail', id: null };
+  return { type: 'unknown', id: null };
+}
+
+function updateUrlUi() {
+  const val = $('urlInput').value.trim();
+  const tag = $('urlTag');
+  const meta = parseUrlMeta(val);
+  currentUrlType = meta ? meta.type : null;
+  if (meta) {
+    tag.hidden = false;
+    tag.dataset.type = meta.type;
+    tag.textContent = meta.type === 'unknown'
+      ? 'link not recognized'
+      : meta.type + (meta.id ? ' · ' + meta.id : '');
+  } else {
+    tag.hidden = true;
+  }
+  hideDupNotice();
+  updateCmdStrip();
+  updateRunButton();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Command strip
+// ═══════════════════════════════════════════════════════════════════════════
+function buildCmdStrip() {
+  const strip = $('cmdStrip');
+  strip.innerHTML = '';
+  cmdEls.clear();
+  COMMANDS.forEach((cmd, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cmd' + (cmd.destructive ? ' write' : '');
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-pressed', 'false');
+    btn.dataset.cmd = cmd.id;
+    btn.title = cmd.desc;
+    btn.innerHTML = `<span class="num" aria-hidden="true">${i + 1}</span><span class="name">/ops:${cmd.id}</span>`;
+    btn.addEventListener('click', () => selectCommand(cmd.id));
+    strip.appendChild(btn);
+    cmdEls.set(cmd.id, btn);
+  });
+  const desc = document.createElement('span');
+  desc.className = 'cmd-desc';
+  desc.id = 'cmdDesc';
+  strip.appendChild(desc);
+}
+
+function updateCmdStrip() {
+  cmdEls.forEach((btn, id) => {
+    const cmd = COMMANDS.find(c => c.id === id);
+    const compatible = !currentUrlType || cmd.urlTypes.length === 0 || cmd.urlTypes.includes(currentUrlType);
+    btn.classList.toggle('incompatible', !compatible);
+    btn.setAttribute('aria-pressed', selectedCmd === id ? 'true' : 'false');
+  });
+  const cmd = COMMANDS.find(c => c.id === selectedCmd);
+  $('cmdDesc').textContent = cmd ? cmd.desc : '';
+}
+
+function selectCommand(id) {
+  selectedCmd = id;
+  savePrefs({ selectedCmd: id });
+  const cmd = COMMANDS.find(c => c.id === id);
+  $('url2Field').classList.toggle('visible', !!(cmd && cmd.hasSecondUrl));
+  updateCmdStrip();
+  updateRunButton();
+}
+
+function updateRunButton() {
+  const btn = $('runBtn');
+  const cmd = COMMANDS.find(c => c.id === selectedCmd);
+  const url = $('urlInput').value.trim();
+  const validUrl = !!url && currentUrlType !== 'unknown';
+  btn.disabled = !!currentRunId || !cmd || (cmd.requiresUrl && !validUrl);
+  btn.classList.toggle('write', !!(cmd && cmd.destructive));
+  if (!cmd) btn.textContent = 'Pick a command';
+  else if (cmd.requiresUrl && !url) btn.textContent = 'Paste a URL first';
+  else if (cmd.requiresUrl && !validUrl) btn.textContent = 'Link not recognized';
+  else btn.textContent = cmd.destructive ? `Preview · ${cmd.action}` : cmd.action;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Run
+// ═══════════════════════════════════════════════════════════════════════════
+function tryRun(opts = {}) {
+  if (currentRunId || previewOpen) return;
+  const cmd = COMMANDS.find(c => c.id === selectedCmd);
+  if (!cmd) return;
+  const url = $('urlInput').value.trim();
+  const url2 = $('url2Input').value.trim();
+  const specs = $('specsInput').value.trim();
+  if (cmd.requiresUrl && (!url || currentUrlType === 'unknown')) return;
+  if (!opts.skipDup && url) {
+    const dup = findRecentRun(url);
+    if (dup) { showDupNotice(dup); return; }
+  }
+  hideDupNotice();
+  // Write commands never fire directly — they open the preview first.
+  if (cmd.destructive) { openPreview(cmd, url || null, url2 || null, specs || null); return; }
+  runCommand(cmd.id, url || null, url2 || null, specs || null);
+}
+
+// ── Duplicate-run guard — warn, don't block ──
+const DUP_WINDOW_MS = 4 * 3600 * 1000;
+
+function findRecentRun(url) {
+  return historyData.find(h =>
+    h.url === url && h.status === 'done' &&
+    Date.now() - Date.parse(h.timestamp) < DUP_WINDOW_MS);
+}
+
+function showDupNotice(dup) {
+  const n = $('dupNotice');
+  n.innerHTML = `<span>Ran at <b>${fmtClock(dup.timestamp)}</b> on this URL.</span>
+    <button type="button" class="dup-link" data-dup="view">view previous</button>
+    <span aria-hidden="true">·</span>
+    <button type="button" class="dup-link" data-dup="run">run anyway</button>`;
+  n.hidden = false;
+  n.querySelector('[data-dup="view"]').addEventListener('click', () => { hideDupNotice(); openRun(dup); });
+  n.querySelector('[data-dup="run"]').addEventListener('click', () => tryRun({ skipDup: true }));
+}
+
+function hideDupNotice() {
+  const n = $('dupNotice');
+  if (n && !n.hidden) n.hidden = true;
+}
+
+// ── Write-command preview ──
+function openPreview(cmd, url, url2, specs) {
+  pendingRun = { cmd, url, url2, specs };
+  $('pvTitle').textContent = `Preview — /ops:${cmd.id}`;
+  $('pvBlurb').textContent = cmd.desc + '.';
+  const rows = [
+    ['Command', `/ops:${cmd.id}`],
+    url   ? ['Conversation', url] : null,
+    url2  ? ['Slack thread', url2] : null,
+    specs ? ['Context', specs] : null,
+    ['Side effects', cmd.confirm ? cmd.confirm.replace(/\s*Continue\?$/, '') : 'Writes to external systems.'],
+  ].filter(Boolean);
+  $('pvRows').innerHTML = rows.map(([k, v]) =>
+    `<div class="pv-row"><span class="pv-key placard">${escapeHtml(k)}</span><span class="pv-val">${escapeHtml(v)}</span></div>`).join('');
+  $('previewScrim').hidden = false;
+  previewOpen = true;
+  $('pvCancel').focus();
+}
+
+function closePreview() {
+  $('previewScrim').hidden = true;
+  previewOpen = false;
+  pendingRun = null;
+}
+
+function confirmPreview() {
+  if (!pendingRun) return;
+  const { cmd, url, url2, specs } = pendingRun;
+  closePreview();
+  runCommand(cmd.id, url, url2, specs);
+}
+
+function runCommand(cmdId, url, url2, specs) {
+  runningCmdId = cmdId;
+  runStartedAt = Date.now();
+  liveRun = { command: cmdId, url: url || '' };
+  finalRendered = false;
+  lastRunParams = { command: cmdId, url, url2, specs };
+  if (url) savePrefs({ lastUrl: url });
+  document.body.classList.add('running');
+  $('retryBtn').hidden = true;
+  const cmd = COMMANDS.find(c => c.id === cmdId);
+
+  $('readerHead').hidden = false;
+  $('promptLine').innerHTML =
+    `$ <b>/ops:${escapeHtml(cmdId)}</b>${url ? ' ' + escapeHtml(url) : ''}${url2 ? ' ' + escapeHtml(url2) : ''}${specs ? '  [+context]' : ''}`;
+  const state = $('runState');
+  state.textContent = 'Running';
+  state.dataset.state = 'running';
+  $('elapsed').hidden = false;
+  $('elapsed').textContent = '00:00';
+
+  streamBlocks = [];
+  streamTrailing = '';
+  stderrBuffer = '';
+  $('terminal').innerHTML = '';
+  document.querySelectorAll('.stderr-block').forEach(el => el.remove());
+  $('emptyState').hidden = true;
+  $('readerBody').hidden = false;
+  $('readerBody').scrollTop = 0;
+
+  setStatus('busy', `/ops:${cmdId}`);
+  $('stopBtn').hidden = false;
+  $('runBtn').hidden = true;
+  selectedHistoryId = null;
+
+  clearInterval(elapsedTimer);
+  elapsedTimer = setInterval(() => {
+    const t = fmtDur(Date.now() - runStartedAt);
+    $('elapsed').textContent = t;
+    const liveDur = document.querySelector('.run-row.live .rr-dur');
+    if (liveDur) liveDur.textContent = t;
+    $('statusText').textContent = `/ops:${cmdId} ${t}`;
+  }, 1000);
+
+  renderLedger();
+  streamRun(cmdId, url, url2, specs);
+}
+
+async function streamRun(cmdId, url, url2, specs) {
+  currentAbort = new AbortController();
+  let buf = '';
+  let lastEvent = '';
+  try {
+    const res = await fetch('/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Client-Id': CLIENT_ID },
+      body: JSON.stringify({ command: cmdId, url, url2, specs, runBy: loadPrefs().userName || '' }),
+      signal: currentAbort.signal,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) !== -1) {
+        const line = buf.slice(0, nl).replace(/\r$/, '');
+        buf = buf.slice(nl + 1);
+        if (line.startsWith('event: ')) lastEvent = line.slice(7).trim();
+        else if (line.startsWith('data: ')) {
+          try {
+            const d = JSON.parse(line.slice(6));
+            if (lastEvent === 'start')          currentRunId = d.id;
+            else if (lastEvent === 'output')    appendToStream(d.text);
+            else if (lastEvent === 'stderr')    { stderrBuffer += d.text; scheduleRender(); }
+            else if (lastEvent === 'done')      handleDone(d);
+            else if (lastEvent === 'cancelled') handleDone({ code: -2, status: 'cancelled' });
+          } catch {}
+          lastEvent = '';
+        }
+      }
+    }
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    handleFetchError(err);
+  }
+}
+
+function handleFetchError(err) {
+  stderrBuffer += `Can't reach the local server on port 3131 (${err.message}).\n`
+    + `Start it with npm start, then run again.\n`;
+  finishRun('error');
+  scheduleRender();
+}
+
+function handleDone(d) {
+  if (streamTrailing) { streamBlocks.push(streamTrailing); streamTrailing = ''; }
+  const cmdId = runningCmdId;
+  const state = d.status || (d.code === 0 ? 'done' : d.code === -2 ? 'cancelled' : 'error');
+  if (state === 'error' && !streamBlocks.length && !stderrBuffer.trim()) {
+    stderrBuffer = `claude exited with code ${d.code} before producing output.\n`
+      + `Check that claude.cmd is on PATH and your Claude session is signed in, then run again.\n`;
+  }
+  finishRun(state);
+  const raw = streamBlocks.join('\n\n');
+  if (raw.trim()) renderFinal(raw, cmdId);
+  else scheduleRender();
+  loadHistory(true);
+}
+
+function finishRun(state) {
+  clearInterval(elapsedTimer);
+  elapsedTimer = null;
+  justCommittedId = currentRunId;
+  currentRunId = null;
+  runningCmdId = null;
+  liveRun = null;
+  document.body.classList.remove('running');
+  $('retryBtn').hidden = state !== 'error';
+
+  const el = $('runState');
+  el.dataset.state = state;
+  el.textContent = state === 'done' ? 'Done' : state === 'cancelled' ? 'Stopped' : 'Failed';
+
+  setStatus('idle', 'Ready');
+  $('stopBtn').hidden = true;
+  $('runBtn').hidden = false;
+  updateCmdStrip();
+  updateRunButton();
+}
+
+async function stopRun() {
+  if (!currentRunId) return;
+  try { await fetch(`/run/${currentRunId}`, { method: 'DELETE' }); } catch {}
+  // Server emits `cancelled` → handleDone. Safety net if it doesn't:
+  setTimeout(() => {
+    if (currentRunId) { currentAbort?.abort(); finishRun('cancelled'); renderLedger(); }
+  }, 700);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Streaming markdown — settled blocks never re-render
+// ═══════════════════════════════════════════════════════════════════════════
+function appendToStream(text) {
+  streamTrailing += text;
+  const parts = streamTrailing.split(/\n\n+/);
+  streamTrailing = parts.pop();
+  for (const p of parts) if (p.trim()) streamBlocks.push(p);
+  scheduleRender();
+}
+
+function scheduleRender() {
+  if (renderPending) return;
+  renderPending = true;
+  requestAnimationFrame(() => { renderPending = false; renderStream(); });
+}
+
+function renderStream() {
+  const terminal = $('terminal');
+  const body = $('readerBody');
+  if (body.hidden) return;
+  if (finalRendered) { updateStderr(); return; }
+
+  const existing = terminal.querySelectorAll('.stream-block.settled').length;
+  for (let i = existing; i < streamBlocks.length; i++) {
+    const div = document.createElement('div');
+    div.className = 'stream-block settled';
+    div.innerHTML = window.marked ? marked.parse(streamBlocks[i]) : escapeHtml(streamBlocks[i]);
+    enhanceForCopy(div);
+    terminal.appendChild(div);
+  }
+
+  let trailingEl = terminal.querySelector('.stream-block.trailing');
+  if (streamTrailing.trim()) {
+    if (!trailingEl) {
+      trailingEl = document.createElement('div');
+      trailingEl.className = 'stream-block trailing';
+      terminal.appendChild(trailingEl);
+    }
+    trailingEl.innerHTML = window.marked ? marked.parse(streamTrailing) : escapeHtml(streamTrailing);
+  } else if (trailingEl) {
+    trailingEl.remove();
+  }
+
+  updateStderr();
+
+  const nearBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 80;
+  if (nearBottom) body.scrollTop = body.scrollHeight;
+}
+
+function updateStderr() {
+  const body = $('readerBody');
+  let stderrEl = body.querySelector('.stderr-block');
+  if (stderrBuffer.trim()) {
+    if (!stderrEl) {
+      stderrEl = document.createElement('div');
+      stderrEl.className = 'stderr-block';
+      body.appendChild(stderrEl);
+    }
+    stderrEl.textContent = stderrBuffer;
+  } else if (stderrEl) {
+    stderrEl.remove();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Structured final render — once a run settles, the raw markdown is split on
+// headings into sections, each with its own plain-text copy button.
+// ═══════════════════════════════════════════════════════════════════════════
+function splitSections(raw) {
+  const lines = raw.split('\n');
+  const sections = [];
+  let cur = { title: null, text: [] };
+  let inFence = false;
+  for (const ln of lines) {
+    if (/^\s*(```|~~~)/.test(ln)) inFence = !inFence;
+    const m = inFence ? null : ln.match(/^#{1,3}\s+(.+)$/);
+    if (m) {
+      sections.push(cur);
+      cur = { title: m[1].trim(), text: [ln] };
+    } else {
+      cur.text.push(ln);
+    }
+  }
+  sections.push(cur);
+  return sections
+    .map(s => ({ title: s.title, raw: s.text.join('\n').trim() }))
+    .filter(s => s.raw);
+}
+
+function renderFinal(raw, cmdId) {
+  finalRendered = true;
+  streamBlocks = raw ? [raw] : [];
+  streamTrailing = '';
+  const terminal = $('terminal');
+  terminal.innerHTML = '';
+  $('emptyState').hidden = true;
+  $('readerBody').hidden = false;
+
+  if (cmdId === 'draft' && raw.trim()) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'draft-copy';
+    btn.textContent = 'Copy full draft';
+    btn._raw = raw;
+    terminal.appendChild(btn);
+  }
+
+  for (const sec of splitSections(raw || '')) {
+    const div = document.createElement('div');
+    div.className = 'out-section';
+    div.innerHTML = window.marked ? marked.parse(sec.raw) : escapeHtml(sec.raw);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sec-copy';
+    btn.textContent = 'Copy';
+    btn.title = 'Copy this section as plain text';
+    btn._raw = sec.raw.replace(/^#{1,3}\s+/, '');
+    const head = div.querySelector('h1, h2, h3');
+    if (head) head.appendChild(btn);
+    else { btn.classList.add('floating'); div.prepend(btn); }
+    enhanceForCopy(div);
+    terminal.appendChild(div);
+  }
+  updateStderr();
+}
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest('.sec-copy, .draft-copy');
+  if (!el || el._raw == null) return;
+  const ok = await copyText(el._raw);
+  if (ok) {
+    const prev = el.textContent;
+    el.classList.add('copied');
+    el.textContent = 'Copied';
+    setTimeout(() => { el.classList.remove('copied'); el.textContent = prev; }, 900);
+  } else toast('Copy failed');
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Copy affordances — ticket keys become click-to-copy chips
+// ═══════════════════════════════════════════════════════════════════════════
+const TICKET_KEY_RE = /\b[A-Z][A-Z0-9]{1,9}-\d+\b/g;
+
+function enhanceForCopy(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: n => {
+      let p = n.parentElement;
+      while (p && p !== root) {
+        if (['CODE', 'PRE', 'A'].includes(p.tagName)) return NodeFilter.FILTER_REJECT;
+        p = p.parentElement;
+      }
+      TICKET_KEY_RE.lastIndex = 0;
+      return TICKET_KEY_RE.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    }
+  });
+  const nodes = [];
+  let n;
+  while ((n = walker.nextNode())) nodes.push(n);
+  for (const node of nodes) {
+    TICKET_KEY_RE.lastIndex = 0;
+    const text = node.nodeValue;
+    const frag = document.createDocumentFragment();
+    let last = 0, m;
+    while ((m = TICKET_KEY_RE.exec(text))) {
+      if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const span = document.createElement('span');
+      span.className = 'copyable';
+      span.dataset.copy = m[0];
+      span.tabIndex = 0;
+      span.setAttribute('role', 'button');
+      span.setAttribute('aria-label', `Copy ${m[0]}`);
+      span.textContent = m[0];
+      frag.appendChild(span);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+    node.parentNode.replaceChild(frag, node);
+  }
+}
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest('.copyable');
+  if (!el) return;
+  const ok = await copyText(el.dataset.copy);
+  if (ok) {
+    el.classList.add('copied');
+    toast(`Copied ${el.dataset.copy}`);
+    setTimeout(() => el.classList.remove('copied'), 900);
+  } else toast('Copy failed');
+});
+document.addEventListener('keydown', e => {
+  const el = document.activeElement;
+  if (el?.classList?.contains('copyable') && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    el.click();
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Run ledger — the signature. History is not a tab; it is the log.
+// ═══════════════════════════════════════════════════════════════════════════
+async function loadHistory(afterRun = false) {
+  try {
+    const res = await fetch('/history');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    historyData = await res.json();
+    renderLedger(afterRun);
+  } catch {
+    historyData = [];
+    renderLedger();
+    $('ledgerList').innerHTML =
+      '<div class="ledger-empty">Server offline — past runs unavailable.<br>Start it with <b>npm start</b>.</div>';
+  }
+}
+
+// Enrichment — pull customer/company + a one-line summary out of finished
+// output so ledger rows read as work items, not URLs.
+const enrichCache = new Map();
+
+function enrichRun(h) {
+  if (h.status !== 'done' || !h.output) return null;
+  if (enrichCache.has(h.id)) return enrichCache.get(h.id);
+  const out = h.output;
+  const grab = re => {
+    const m = out.match(re);
+    return m ? m[1].replace(/[*_`|#]/g, '').replace(/\s+/g, ' ').trim() : null;
+  };
+  const company = grab(/(?:^|\n)[^\S\n]*(?:\*\*)?(?:company|customer|account|organi[sz]ation)(?:\s*name)?(?:\*\*)?\s*:\s*([^\n|]+)/i)
+    || grab(/\|\s*(?:company|customer)\s*\|\s*([^\n|]+)/i);
+  let summary = grab(/(?:^|\n)[^\S\n]*(?:\*\*)?(?:summary|issue|problem|subject|title)(?:\*\*)?\s*:\s*([^\n|]+)/i);
+  if (!summary) {
+    const m = out.match(/^#{1,3}\s+(.+)$/m);
+    if (m) summary = m[1].replace(/[*_`#]/g, '').trim();
+  }
+  const res = (company || summary)
+    ? { company: company && company.slice(0, 48), summary: summary && summary.slice(0, 90) }
+    : null;
+  enrichCache.set(h.id, res);
+  return res;
+}
+
+function renderLedger(withCommit = false) {
+  const list = $('ledgerList');
+  const q = $('ledgerFilter').value.toLowerCase().trim();
+  const filtered = q
+    ? historyData.filter(h => {
+        const enr = enrichRun(h);
+        return [h.command, h.url, h.output, enr && enr.company, enr && enr.summary]
+          .filter(Boolean).join(' ').toLowerCase().includes(q);
+      })
+    : historyData;
+
+  $('ledgerCount').textContent = historyData.length ? String(historyData.length) : '';
+
+  const frag = document.createDocumentFragment();
+
+  // Live entry — pinned on top, ticking
+  if (liveRun) {
+    const row = document.createElement('div');
+    row.className = 'run-row live';
+    row.innerHTML = `
+      <div class="rr-line1">
+        <span class="rr-time">${fmtClock(new Date(runStartedAt).toISOString())}</span>
+        <span class="rr-cmd">${liveRun.command}</span>
+        <span class="rr-dur">${fmtDur(Date.now() - runStartedAt)}</span>
+      </div>
+      <div class="rr-line2">
+        <span class="rr-outcome">◌ RUNNING</span>
+        <span class="rr-url">${escapeHtml(liveRun.url || 'no url')}</span>
+      </div>`;
+    frag.appendChild(row);
+  }
+
+  filtered.forEach(h => {
+    const key = detectOutcome(h);
+    const o = OUTCOMES[key];
+    const row = document.createElement('div');
+    row.className = 'run-row';
+    row.setAttribute('role', 'listitem');
+    row.tabIndex = 0;
+    row.style.setProperty('--row-color', o.color);
+    if (h.id === selectedHistoryId) row.setAttribute('aria-selected', 'true');
+    if (withCommit && h.id === justCommittedId) {
+      row.classList.add('committed');
+      justCommittedId = null;
+    }
+    const enr = enrichRun(h);
+    const label = enr ? [enr.company, enr.summary].filter(Boolean).join(' — ') : null;
+    const reason = h.status === 'error'
+      ? ((h.stderr || '').split('\n').find(l => l.trim()) || 'Run failed').slice(0, 140)
+      : null;
+    row.innerHTML = `
+      <div class="rr-line1">
+        <span class="rr-time">${fmtClock(h.timestamp)}</span>
+        <span class="rr-cmd">${h.command}</span>
+        <span class="rr-dur">${fmtDur(h.duration)}</span>
+      </div>
+      <div class="rr-line2">
+        <span class="rr-outcome">${o.glyph} ${o.label.toUpperCase()}</span>
+        ${label
+          ? `<span class="rr-label" title="${escapeHtml(h.url || '')}">${escapeHtml(label)}</span>`
+          : `<span class="rr-url" title="${escapeHtml(h.url || '')}">${escapeHtml(h.url || 'no url')}</span>`}
+      </div>
+      ${reason
+        ? `<div class="rr-err"><span class="rr-reason">${escapeHtml(reason)}</span><button type="button" class="rr-retry" data-act="retry">Retry</button></div>`
+        : ''}
+      <span class="rr-actions">
+        <button type="button" class="rr-btn" data-act="replay" aria-label="Run again" title="Run again">${ICONS.replay}</button>
+        <button type="button" class="rr-btn danger" data-act="del" aria-label="Delete" title="Delete">${ICONS.trash}</button>
+      </span>`;
+    row.addEventListener('click', e => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'replay' || act === 'retry') { e.stopPropagation(); replayRun(h); return; }
+      if (act === 'del')    { e.stopPropagation(); deleteRun(h); return; }
+      openRun(h);
+    });
+    row.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target === row) openRun(h);
+    });
+    frag.appendChild(row);
+  });
+
+  if (!liveRun && filtered.length === 0) {
+    list.innerHTML = q
+      ? '<div class="ledger-empty">No runs match.</div>'
+      : '<div class="ledger-empty">No runs yet.<br>Finished runs land here.</div>';
+    return;
+  }
+  list.innerHTML = '';
+  list.appendChild(frag);
+}
+
+function openRun(h) {
+  selectedHistoryId = h.id;
+  if (currentRunId) return; // don't clobber a live stream
+  renderLedger();
+
+  $('readerHead').hidden = false;
+  $('promptLine').innerHTML =
+    `$ <b>/ops:${escapeHtml(h.command)}</b>${h.url ? ' ' + escapeHtml(h.url) : ''}${h.url2 ? ' ' + escapeHtml(h.url2) : ''}`;
+  $('elapsed').hidden = h.duration == null;
+  $('elapsed').textContent = fmtDur(h.duration);
+  const state = $('runState');
+  state.dataset.state = h.status;
+  state.textContent = h.status === 'done' ? 'Done'
+                    : h.status === 'error' ? 'Failed'
+                    : h.status === 'cancelled' ? 'Stopped' : 'Running';
+
+  $('retryBtn').hidden = h.status !== 'error';
+  lastRunParams = { command: h.command, url: h.url, url2: h.url2, specs: h.specs };
+
+  stderrBuffer = h.stderr || '';
+  renderFinal(h.output || '', h.command);
+  $('readerBody').scrollTop = 0;
+  if (document.body.classList.contains('ledger-open')) toggleLedger(false);
+}
+
+function replayRun(h) {
+  $('urlInput').value = h.url || '';
+  $('url2Input').value = h.url2 || '';
+  $('specsInput').value = h.specs || '';
+  updateUrlUi();
+  selectCommand(h.command);
+  savePrefs({ url2: h.url2 || '', specs: h.specs || '' });
+  // Replay/retry intent is explicit — skip the dup warning. Write commands
+  // still land in the preview via tryRun.
+  tryRun({ skipDup: true });
+}
+
+async function deleteRun(h) {
+  if (!confirm(`Delete this ${h.command} run from the ledger?`)) return;
+  try {
+    const res = await fetch(`/history/${h.id}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (selectedHistoryId === h.id) selectedHistoryId = null;
+    await loadHistory();
+  } catch (err) {
+    toast(`Delete failed: ${err.message}`);
+  }
+}
+
+async function clearAllRuns() {
+  if (!historyData.length) return;
+  if (!confirm(`Clear all ${historyData.length} runs from the ledger? This cannot be undone.`)) return;
+  try {
+    const res = await fetch('/history', { method: 'DELETE' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    selectedHistoryId = null;
+    await loadHistory();
+  } catch (err) {
+    toast(`Clear failed: ${err.message}`);
+  }
+}
+
+function toggleLedger(open) {
+  const on = open ?? !document.body.classList.contains('ledger-open');
+  document.body.classList.toggle('ledger-open', on);
+  $('ledgerToggle').setAttribute('aria-expanded', String(on));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Ledger resize
+// ═══════════════════════════════════════════════════════════════════════════
+const LEDGER_MIN = 220, LEDGER_MAX = 480;
+
+function setLedgerWidth(px, persist = true) {
+  const w = Math.max(LEDGER_MIN, Math.min(LEDGER_MAX, px));
+  document.documentElement.style.setProperty('--ledger-w', w + 'px');
+  if (persist) savePrefs({ ledgerWidth: w });
+}
+
+function initResizer() {
+  const handle = $('resizer');
+  let dragging = false, startX = 0, startW = 0;
+  const onMove = e => { if (dragging) setLedgerWidth(startW - (e.clientX - startX), false); };
+  const onUp = () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove('dragging');
+    const w = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--ledger-w'), 10);
+    if (!Number.isNaN(w)) savePrefs({ ledgerWidth: w });
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+  };
+  handle.addEventListener('pointerdown', e => {
+    dragging = true;
+    startX = e.clientX;
+    startW = $('ledger').getBoundingClientRect().width;
+    handle.classList.add('dragging');
+    handle.setPointerCapture?.(e.pointerId);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    e.preventDefault();
+  });
+  handle.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 48 : 16;
+    if (e.key === 'ArrowLeft')  { e.preventDefault(); setLedgerWidth($('ledger').getBoundingClientRect().width + step); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); setLedgerWidth($('ledger').getBoundingClientRect().width - step); }
+    if (e.key === 'Home')       { e.preventDefault(); setLedgerWidth(300); }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Output text size — Ctrl +/−/0
+// ═══════════════════════════════════════════════════════════════════════════
+const SCALE_MIN = 0.85, SCALE_MAX = 1.5, SCALE_STEP = 0.10;
+
+function setOutputScale(scale, persist = true) {
+  const s = Math.max(SCALE_MIN, Math.min(SCALE_MAX, Number(scale.toFixed(2))));
+  document.documentElement.style.setProperty('--output-scale', s);
+  if (persist) { savePrefs({ outputScale: s }); toast(`Text ${Math.round(s * 100)}%`); }
+}
+function currentScale() {
+  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--output-scale')) || 1;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Context chips — reusable snippets appended to the context field
+// ═══════════════════════════════════════════════════════════════════════════
+function getChips() {
+  const c = loadPrefs().contextChips;
+  return Array.isArray(c) ? c : ['EU region', 'priority High'];
+}
+function setChips(chips) {
+  savePrefs({ contextChips: chips });
+  renderChips();
+}
+function renderChips() {
+  const row = $('chipRow');
+  row.innerHTML = '';
+  getChips().forEach(txt => {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip-txt';
+    b.textContent = txt;
+    b.title = `Add “${txt}” to the context`;
+    b.addEventListener('click', () => {
+      const ta = $('specsInput');
+      const v = ta.value.trim();
+      if (v.includes(txt)) return;
+      ta.value = v ? v.replace(/[,;]\s*$/, '') + ', ' + txt : txt;
+      savePrefs({ specs: ta.value });
+    });
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'chip-x';
+    x.setAttribute('aria-label', `Delete chip ${txt}`);
+    x.title = 'Delete this chip';
+    x.textContent = '×';
+    x.addEventListener('click', () => setChips(getChips().filter(c => c !== txt)));
+    chip.append(b, x);
+    row.appendChild(chip);
+  });
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'chip-add';
+  add.textContent = '+ save current';
+  add.title = 'Save the current context text as a reusable chip';
+  add.addEventListener('click', () => {
+    const v = $('specsInput').value.trim();
+    if (!v) return toast('Type context text first');
+    if (v.length > 60) return toast('Too long for a chip — keep it short');
+    const chips = getChips();
+    if (chips.includes(v)) return toast('Chip already saved');
+    setChips([...chips, v]);
+    toast('Chip saved');
+  });
+  row.appendChild(add);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Dashboard — reads pre-aggregated /metrics (collector.js keeps it fresh).
+// Every number's formula lives in ui/METRICS.md.
+// Series colours follow the entity, never the slot: opened/created = blue,
+// closed/resolved = green, #support = amber, automations = violet.
+// ═══════════════════════════════════════════════════════════════════════════
+let dashPollTimer = null;
+let dashData = null;     // last metrics payload — re-renders (sort, customize) reuse it
+let dashCustom = false;  // customize mode: shows hide buttons on every card
+
+function setView(v, persist = true) {
+  const dash = v === 'dash';
+  document.body.classList.toggle('view-dash', dash);
+  $('viewConsoleBtn').setAttribute('aria-selected', String(!dash));
+  $('viewDashBtn').setAttribute('aria-selected', String(dash));
+  if (persist) savePrefs({ view: v });
+  clearInterval(dashPollTimer);
+  if (dash) {
+    loadDashboard();
+    dashPollTimer = setInterval(loadDashboard, 60000); // cheap disk read server-side
+  }
+}
+
+async function loadDashboard() {
+  let data;
+  try {
+    const res = await fetch('/metrics');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    data = await res.json();
+  } catch (err) {
+    $('dashInner').innerHTML =
+      `<div class="dash-pending">Can't reach the local server (${escapeHtml(err.message)}).<br>Start it with <b>npm start</b>.</div>`;
+    return;
+  }
+  try {
+    renderDashboard(data);
+  } catch (err) {
+    $('dashInner').innerHTML =
+      `<div class="dash-pending">Dashboard render error — this is a UI bug, not a server problem:<br><b>${escapeHtml(err.message)}</b><br>Screenshot this exact message for Claude.</div>`;
+  }
+}
+
+async function refreshDashboard(btn) {
+  btn.textContent = 'Refreshing…';
+  btn.disabled = true;
+  try {
+    const res = await fetch('/metrics/refresh', { method: 'POST' });
+    if (res.status === 202) { toast('Refresh already running'); return; }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    renderDashboard(await res.json());
+    toast('Metrics refreshed');
+  } catch (err) {
+    toast(`Refresh failed: ${err.message}`);
+    btn.textContent = 'Refresh';
+    btn.disabled = false;
+  }
+}
+
+function fmtMins(v) {
+  if (v == null) return '—';
+  if (v < 90) return Math.round(v) + 'm';
+  if (v < 48 * 60) return (v / 60).toFixed(1).replace(/\.0$/, '') + 'h';
+  return Math.round(v / 1440) + 'd';
+}
+
+function fmtAgo(iso) {
+  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return mins + 'm ago';
+  return Math.round(mins / 60) + 'h ago';
+}
+
+// ── Chart hover — one floating tooltip fed by data-tip attributes ──
+const chartTip = document.createElement('div');
+chartTip.className = 'chart-tip';
+document.body.appendChild(chartTip);
+document.addEventListener('mouseover', e => {
+  const t = e.target.closest && e.target.closest('[data-tip]');
+  if (!t) return;
+  chartTip.textContent = t.dataset.tip;
+  chartTip.classList.add('visible');
+});
+document.addEventListener('mousemove', e => {
+  if (!chartTip.classList.contains('visible')) return;
+  const w = chartTip.offsetWidth, h = chartTip.offsetHeight;
+  chartTip.style.left = Math.min(e.clientX + 12, window.innerWidth - w - 8) + 'px';
+  chartTip.style.top = (e.clientY + 16 + h > window.innerHeight ? e.clientY - h - 10 : e.clientY + 16) + 'px';
+});
+document.addEventListener('mouseout', e => {
+  if (e.target.closest && e.target.closest('[data-tip]')) chartTip.classList.remove('visible');
+});
+
+// Grouped weekly bars — series: [{label, color, values:[{weekStart, count}]}]
+// Hover tooltip per mark; legend always present for ≥2 series.
+function chartBars(seriesList) {
+  const n = (seriesList[0] && seriesList[0].values || []).length;
+  if (!n) return '<div class="stat-sub">no data yet</div>';
+  const W = 300, H = 96, base = 88, plotH = 74;
+  const max = Math.max(1, ...seriesList.flatMap(s => s.values.map(v => v.count)));
+  const gw = W / n, bw = (gw - 3) / seriesList.length;
+  let bars = '';
+  seriesList.forEach((s, si) => {
+    s.values.forEach((v, i) => {
+      if (!v.count) return;
+      const h = Math.max(2.5, Math.round(v.count / max * plotH));
+      const x = (i * gw + 1.5 + si * bw).toFixed(1);
+      bars += `<rect x="${x}" y="${base - h}" width="${Math.max(bw - 1.5, 2).toFixed(1)}" height="${h}" rx="2" fill="${s.color}" opacity=".92" data-tip="Week of ${v.weekStart} — ${escapeHtml(s.label)}: ${v.count}"></rect>`;
+    });
+  });
+  const legend = seriesList.map(s =>
+    `<span><span class="k" style="background:${s.color}"></span>${escapeHtml(s.label)}</span>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img">
+    <line x1="0" y1="${base + .5}" x2="${W}" y2="${base + .5}" stroke="var(--line-strong)"/>${bars}</svg>
+    <div class="chart-legend">${legend}<span style="margin-left:auto">${n}w · max ${max}</span></div>`;
+}
+
+// Daily line — points: [{label, value}] (the snapshot backlog trend).
+// Zero-baselined (these are counts), end-labelled, hover column per day.
+function lineChart(points, color, seriesLabel) {
+  const pts = points.filter(p => p.value != null);
+  if (pts.length < 3) {
+    return `<div class="att-empty">Daily snapshots accrue from ship day — ${pts.length} so far. The trend line appears after a few days.</div>`;
+  }
+  const W = 300, H = 96, top = 8, base = 84, right = 34;
+  const max = Math.max(1, ...pts.map(p => p.value));
+  const x = i => (i / (pts.length - 1) * (W - right - 4) + 2).toFixed(1);
+  const y = v => (base - v / max * (base - top)).toFixed(1);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i)},${y(p.value)}`).join(' ');
+  const area = `${line} L${x(pts.length - 1)},${base} L${x(0)},${base} Z`;
+  const colW = (W - right - 4) / (pts.length - 1);
+  const hovers = pts.map((p, i) =>
+    `<rect x="${(parseFloat(x(i)) - colW / 2).toFixed(1)}" y="0" width="${colW.toFixed(1)}" height="${H}" fill="transparent" data-tip="${escapeHtml(p.label)} — ${escapeHtml(seriesLabel)}: ${p.value}"></rect>`).join('');
+  const last = pts[pts.length - 1];
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img">
+    <line x1="0" y1="${base + .5}" x2="${W}" y2="${base + .5}" stroke="var(--line-strong)"/>
+    <path d="${area}" fill="${color}" opacity=".08"/>
+    <path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${x(pts.length - 1)}" cy="${y(last.value)}" r="3.5" fill="${color}"/>
+    <text x="${parseFloat(x(pts.length - 1)) + 6}" y="${Math.max(parseFloat(y(last.value)) + 4, 12)}" font-size="12" font-weight="700" fill="var(--text)" font-family="Bricolage Grotesque, sans-serif">${last.value}</text>
+    ${hovers}</svg>
+    <div class="chart-legend"><span><span class="k" style="background:${color}"></span>${escapeHtml(seriesLabel)}</span><span style="margin-left:auto">${pts.length} days</span></div>`;
+}
+
+function statCard(label, value, sub, na, id, sparkHtml) {
+  return `<div class="dash-card"${id ? ` data-card="${id}"` : ''}><span class="placard">${escapeHtml(label)}</span>
+    <div class="stat-top"><div class="stat-num${na ? ' na' : ''}">${value}</div>${sparkHtml || ''}</div>
+    ${sub ? `<div class="stat-sub">${sub}</div>` : ''}</div>`;
+}
+
+// Tiny 12-week trend embedded in a stat card
+function spark(values, color) {
+  if (!values || !values.length) return '';
+  const W = 96, H = 26, max = Math.max(1, ...values.map(v => v.count));
+  const bw = W / values.length;
+  const bars = values.map((v, i) =>
+    `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(H - 2 - (v.count / max) * (H - 6)).toFixed(1)}" width="${Math.max(bw - 1.4, 1.5).toFixed(1)}" height="${((v.count / max) * (H - 6) + 1).toFixed(1)}" rx="1" fill="${color}" opacity=".55" data-tip="${v.weekStart}: ${v.count}"></rect>`).join('');
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>`;
+}
+
+function srcStat(src, key, fmt) {
+  if (!src || src.status !== 'ok') return { v: '—', na: true, sub: src && src.status === 'missing-auth' ? 'auth not set up' : src && src.status === 'error' ? 'source error' : '' };
+  const raw = key.split('.').reduce((o, k) => (o ? o[k] : undefined), src);
+  return { v: fmt ? fmt(raw) : (raw ?? '—'), na: raw == null, sub: '' };
+}
+
+function renderDashboard(m) {
+  dashData = m;
+  const root = $('dashInner');
+  if (!m || m.pending) {
+    root.innerHTML = `<div class="dash-pending">First metrics pull ${m && m.refreshing ? 'is running…' : "hasn't run yet."}<br>
+      <button class="head-btn" type="button" onclick="refreshDashboard(this)">Refresh now</button></div>`;
+    return;
+  }
+  const ic = m.intercom || {}, jr = m.jira || {}, sl = m.slack || {}, au = m.automations || {};
+
+  // ── Period selection — collector pre-computes 7/14/30/90d aggregates ──
+  const P = [7, 14, 30, 90].includes(loadPrefs().dashPeriod) ? loadPrefs().dashPeriod : 7;
+  const pd = ic.status === 'ok' && ic.periods ? ic.periods[P] : null;
+  // upIsGood: rising closes are green; rising opens are amber (workload).
+  const delta = (cur, prev, upIsGood) => {
+    if (prev == null) return `<span class="delta-chip flat">n/a</span> no prior window`;
+    if (prev === 0 && cur === 0) return `<span class="delta-chip flat">·</span> steady at 0`;
+    if (prev === 0) return `<span class="delta-chip flat">new</span> prev ${P}d: 0`;
+    const d = Math.round(100 * (cur - prev) / prev);
+    const cls = d === 0 ? 'flat' : ((d > 0) === !!upIsGood ? 'good' : 'bad');
+    const arrow = d > 0 ? '▲' : d < 0 ? '▼' : '·';
+    return `<span class="delta-chip ${cls}">${arrow} ${Math.abs(d)}%</span> vs prev ${P}d (${prev})`;
+  };
+  const hidden = loadPrefs().hiddenCards || [];
+  const toolbar = `<div class="dash-toolbar"><span class="placard">Period</span>
+    ${[7, 14, 30, 90].map(p =>
+      `<button class="p-pill" type="button" data-period="${p}" aria-pressed="${p === P}">${p}d</button>`).join('')}
+    <button class="p-pill" type="button" id="dashCustomBtn" aria-pressed="${dashCustom}" style="margin-left:${hidden.length || dashCustom ? '0' : 'auto'}">Customize</button>
+    ${dashCustom && hidden.length ? hidden.map(h =>
+      `<button class="hid-chip" type="button" data-restore="${escapeHtml(h)}" title="Restore this card">+ ${escapeHtml(h)}</button>`).join('') : ''}
+    ${dashCustom ? '<span class="placard">click × on a card to hide it · chips restore</span>' : ''}
+    <span class="placard" style="margin-left:auto">intercom follows the period · trends fixed 12w</span>
+  </div>`;
+
+  // ── Stat rows — row 1 volume/flow, row 2 speed/quality ──
+  const icErrSub = ic.status === 'missing-auth' ? 'auth not set up' : ic.status === 'error' ? 'source error' : '';
+  const jrOpen = srcStat(jr, 'open');
+  const stale = ic.status === 'ok' && !ic.periods; // metrics.json predates the v2 collector
+  const nr = ic.needsResponse;
+  const slackStat = sl.status === 'ok'
+    ? statCard('#support · 7d', String(sl.threads7d),
+        `${sl.unansweredCount} unanswered · thread life ${fmtMins(sl.medianThreadLifetimeMins)} med${sl.via === 'mcp' ? ' · via MCP' : ''}`,
+        false, 'slack-7d', spark(sl.weeklyThreads, 'var(--c3)'))
+    : statCard('#support · 7d', '—', escapeHtml(sl.detail || 'unavailable').slice(0, 80), true, 'slack-7d');
+  const stats = ic.status === 'ok' && pd ? `
+    ${statCard('Open · Tech Support', String(ic.open), `${ic.unassignedOpen || 0} unassigned (excluded) · ${(ic.backlogAges && ic.backlogAges.d30p) || 0} team >30d · ${ic.snoozed || 0} snoozed`, false, 'open-now')}
+    ${statCard(`Opened · ${P}d`, String(pd.opened), delta(pd.opened, pd.openedPrev, false), false, 'opened', spark(ic.weeklyOpened, 'var(--c1)'))}
+    ${statCard(`Closed · ${P}d`, String(pd.closed), delta(pd.closed, pd.closedPrev, true), false, 'closed', spark(ic.weeklyClosed, 'var(--c2)'))}
+    ${statCard('Needs response', nr ? String(nr.count) : '—',
+      nr ? `${nr.freshCount ?? nr.count} recent · median wait ${fmtMins(nr.medianWaitMins)}${nr.staleCount ? ` · ${nr.staleCount} stale >7d` : ''}` : 'customer spoke last', !nr, 'needs-response')}
+    ${statCard('Jira open', jr.status === 'ok' ? `${jr.open}${jr.openCapped ? '+' : ''}` : jrOpen.v,
+      jrOpen.sub || (jr.status === 'ok'
+      ? `${Object.entries(jr.perProject || {}).map(([k, v]) => k + ' ' + v.open).join(' · ')} · ${jr.aging.d30} >30d${jr.openCapped ? ' · count capped' : ''}`
+      : ''), jrOpen.na, 'jira-open', jr.status === 'ok' ? spark(jr.weeklyCreated, 'var(--c1)') : '')}
+    ${statCard(`First reply · ${P}d`, fmtMins(pd.medianFirstReplyMins),
+      pd.replyExact ? 'median · business hours · by actual replier' : 'median · business hours (SAST)',
+      pd.medianFirstReplyMins == null, 'first-reply')}
+    ${statCard(`Time to close · ${P}d`, fmtMins(pd.medianCloseMins), 'median · fresh flow, replied only', pd.medianCloseMins == null, 'time-to-close')}
+    ${statCard(`Handling · ${P}d`, fmtMins(pd.medianHandleMins), 'median, first reply → close', pd.medianHandleMins == null, 'handling')}
+    ${statCard(`Closed <24h · ${P}d`, pd.closedWithin24hPct != null ? pd.closedWithin24hPct + '%' : '—', 'share of fresh-flow closes', pd.closedWithin24hPct == null, 'closed-24h')}
+    ${slackStat}
+`
+  : `
+    ${statCard('Intercom', stale ? '↻' : '—', stale
+      ? 'metrics were built by an older collector — restart the server, then Refresh'
+      : (icErrSub || 'unavailable'), true)}
+    ${statCard('Jira open', jrOpen.v, jrOpen.sub, jrOpen.na, 'jira-open')}
+    ${slackStat}`;
+
+  // ── Answer these first — the queue that matters right now ──
+  const nrRows = (nr && nr.items || []).map(it => `
+    <div class="att-row">
+      <span class="att-age" data-tip="customer has waited ${fmtMins(it.waitMins)}">${fmtMins(it.waitMins)}</span>
+      <a class="att-txt" href="${escapeHtml(it.link)}" target="_blank" rel="noopener" title="${escapeHtml(it.title)}">${escapeHtml(it.title)}</a>
+      ${it.assignee ? `<span class="att-who">${escapeHtml(it.assignee)}</span>` : ''}
+    </div>`).join('');
+  const nrCard = `<div class="dash-card" data-card="answer-first"><span class="placard">Answer these first · customer waiting longest</span>
+    ${nrRows || `<div class="att-empty">${ic.status === 'ok' ? 'Queue is clear — nobody is waiting on the team. 🎉' : 'Intercom unavailable'}</div>`}
+  </div>`;
+
+  const slUn = (sl.unanswered || []).map(u => `
+    <div class="att-row">
+      <span class="att-age">${escapeHtml(u.age)}</span>
+      <a class="att-txt" href="${escapeHtml(u.link)}" target="_blank" rel="noopener" title="${escapeHtml(u.preview)}">${escapeHtml(u.preview)}</a>
+    </div>`).join('');
+  const slCard = `<div class="dash-card" data-card="slack-unanswered"><span class="placard">#support · unanswered escalations</span>
+    ${sl.status === 'ok'
+      ? (slUn || '<div class="att-empty">Every escalation thread has a reply. 🎉</div>')
+      : `<div class="att-empty">${escapeHtml(sl.detail || 'Slack unavailable')}</div>`}
+  </div>`;
+
+  // Backlog ages + oldest — where the queue is rotting
+  const ba = ic.backlogAges;
+  const ageEntries = ba ? [['<1 day', ba.h24], ['1–3d', ba.d3], ['3–7d', ba.d7], ['7–30d', ba.d30], ['>30d', ba.d30p]] : [];
+  const ageMax = Math.max(1, ...ageEntries.map(([, v]) => v));
+  const ageRows = ageEntries.map(([k, v], i) => `
+    <div class="bl-row${i === 4 && v > 0 ? ' hot' : ''}">
+      <span>${k}</span>
+      <div class="bl-bar" style="width:${Math.round(100 * v / ageMax)}%"></div>
+      <span class="bl-count">${v}</span>
+    </div>`).join('');
+  const oldest = (ic.oldestOpen || []).slice(0, 3).map(o => `
+    <div class="att-row">
+      <span class="att-age">${escapeHtml(o.age)}</span>
+      <a class="att-txt" href="${escapeHtml(o.link)}" target="_blank" rel="noopener" title="${escapeHtml(o.title)}">${escapeHtml(o.title)}</a>
+    </div>`).join('');
+  const backlogCard = `<div class="dash-card" data-card="backlog-age"><span class="placard">Open backlog by age</span>
+    ${ic.status === 'ok' && ba ? ageRows + (oldest ? `<div class="bl-note" style="margin-top:8px">oldest in the queue:</div>${oldest}` : '')
+      : '<div class="att-empty">Intercom unavailable</div>'}
+  </div>`;
+
+  // ── Charts ──
+  const charts = `
+    <div class="dash-card dash-chart" data-card="chart-intercom"><span class="placard">Intercom · opened vs closed</span>
+      ${ic.status === 'ok' ? chartBars([
+        { label: 'opened', color: 'var(--c1)', values: ic.weeklyOpened },
+        { label: 'closed', color: 'var(--c2)', values: ic.weeklyClosed }]) : `<div class="att-empty">${escapeHtml(ic.detail || 'unavailable')}</div>`}</div>
+    <div class="dash-card dash-chart" data-card="chart-slack"><span class="placard">#support · escalation threads</span>
+      ${sl.status === 'ok' ? chartBars([
+        { label: 'threads', color: 'var(--c3)', values: sl.weeklyThreads }]) : `<div class="att-empty">${escapeHtml(sl.detail || 'unavailable')}</div>`}</div>
+    <div class="dash-card dash-chart" data-card="chart-jira"><span class="placard">Jira · created vs resolved</span>
+      ${jr.status === 'ok' ? chartBars([
+        { label: 'created', color: 'var(--c1)', values: jr.weeklyCreated },
+        { label: 'resolved', color: 'var(--c2)', values: jr.weeklyResolved }]) : `<div class="att-empty">${escapeHtml(jr.detail || 'unavailable')}</div>`}</div>
+    <div class="dash-card dash-chart" data-card="chart-runs"><span class="placard">Automation runs</span>
+      ${au.weekly ? chartBars([{ label: 'runs', color: 'var(--c4)', values: au.weekly }]) : '<div class="att-empty">no runs yet</div>'}</div>`;
+
+  // Backlog over time — daily snapshots (accrue from ship day)
+  const snapPts = (m.snapshots || []).map(s => ({ label: s.date, value: s.intercomOpen }));
+  const trendCard = `<div class="dash-card dash-chart" data-card="chart-backlog"><span class="placard">Intercom open · day by day</span>
+    ${lineChart(snapPts, 'var(--c1)', 'open conversations')}</div>`;
+
+  // Jira — where the open pile sits (status hygiene included)
+  const jsRows = (jr.byStatus || []).slice(0, 6);
+  const jsMax = Math.max(1, ...jsRows.map(s => s.count));
+  const doneish = (jr.byStatus || []).filter(s => /^(done|won't do|wont do)$/i.test(s.label))
+    .reduce((a, s) => a + s.count, 0);
+  const hiPrio = (jr.byPriority || []).filter(s => /^(high|highest)$/i.test(s.label))
+    .reduce((a, s) => a + s.count, 0);
+  const jiraCard = `<div class="dash-card" data-card="jira-detail"><span class="placard">Jira · the open pile</span>
+    ${jr.status === 'ok' ? jsRows.map(s => `
+      <div class="bl-row tag">
+        <span>${escapeHtml(s.label)}</span>
+        <div class="bl-bar" style="width:${Math.round(100 * s.count / jsMax)}%"></div>
+        <span class="bl-count">${s.count}</span>
+      </div>`).join('')
+      + `<div class="kv-row" style="margin-top:6px"><span>High / Highest priority</span><b>${hiPrio}</b></div>
+         <div class="kv-row"><span>Older than 30 days</span><b>${jr.aging ? jr.aging.d30 : '—'}</b></div>
+         <div class="kv-row"><span>Median resolve · 90d</span><b>${jr.medianResolveDays90d != null ? jr.medianResolveDays90d + 'd' : '—'}</b></div>`
+      + (doneish ? `<div class="bl-note">⚠ ${doneish} issues sit at Done / Won't Do with resolution still Unresolved — they inflate the open count. Worth a Jira hygiene pass.</div>` : '')
+    : `<div class="att-empty">${escapeHtml(jr.detail || 'Jira unavailable')}</div>`}
+  </div>`;
+
+  // ── Team — Intercom per assignee, follows the period, sortable columns ──
+  const tKeys = { teammate: 'name', open: 'open', opened: 'opened', closed: 'closed',
+    reply: 'medianFirstReplyMins', close: 'medianCloseMins', handle: 'medianHandleMins' };
+  const tsPref = loadPrefs().teamSort || { key: 'open', dir: -1 };
+  const tmList = (pd && pd.teammates || []).slice().sort((a, b) => {
+    const k = tKeys[tsPref.key] || 'open';
+    if (k === 'name') return tsPref.dir * String(a[k]).localeCompare(String(b[k]));
+    const an = a[k] == null ? -Infinity : a[k], bn = b[k] == null ? -Infinity : b[k];
+    return tsPref.dir * (an - bn);
+  }).slice(0, 12);
+  const tmRows = tmList.map(t => `
+    <div class="team-row">
+      <span class="t-name">${escapeHtml(t.name)}</span>
+      <span class="t-dim">${t.open}</span>
+      <span class="t-dim">${t.opened}</span>
+      <span class="t-dim">${t.closed}</span>
+      <span class="t-dim">${fmtMins(t.medianFirstReplyMins)}</span>
+      <span class="t-dim">${fmtMins(t.medianCloseMins)}</span>
+      <span class="t-dim">${fmtMins(t.medianHandleMins)}</span>
+    </div>`).join('');
+  const th = (key, label) => `<span class="placard" data-ts="${key}" title="Click to sort">${label}${
+    tsPref.key === key ? (tsPref.dir === 1 ? ' ▲' : ' ▼') : ''}</span>`;
+  const team = `<div class="dash-card" data-card="team">
+    <span class="placard">Team · Intercom by assignee · ${P}d</span>
+    ${pd && tmRows ? `<div class="team-row head">
+      ${th('teammate', 'teammate')}${th('open', 'open now')}
+      ${th('opened', 'opened')}${th('closed', 'closed')}
+      ${th('reply', 'reply')}${th('close', 'close')}${th('handle', 'handle')}
+    </div>${tmRows}` : `<div class="att-empty">${stale
+      ? 'Waiting for the new collector — restart the server, then Refresh.'
+      : ic.status === 'ok' ? 'No conversations in this window.' : escapeHtml(ic.detail || 'Intercom unavailable')}</div>`}
+  </div>`;
+
+  // ── Intercom detail — channels, weekday load, quality (scrollable) ──
+  const miniBars = (entries, hotTest) => {
+    const mx = Math.max(1, ...entries.map(([, v]) => v));
+    return entries.map(([k, v]) => `
+      <div class="bl-row tag${hotTest && hotTest(k) ? ' hot' : ''}">
+        <span title="${escapeHtml(k)}">${escapeHtml(k)}</span>
+        <div class="bl-bar" style="width:${Math.round(100 * v / mx)}%"></div>
+        <span class="bl-count">${v}</span>
+      </div>`).join('');
+  };
+  const tgs = (ic.topTags || []).filter(t => t.open > 0).slice(0, 8);
+  const ug = ic.urgencyOpen;
+  const ugTotal = ug ? (ug.High + ug.Medium + ug.Low + ug.unset) : 0;
+  const ugBar = ug && ugTotal ? `
+    <div class="seg-bar" role="img" aria-label="Open by urgency">
+      ${[['High', ug.High, 'var(--esc)'], ['Medium', ug.Medium, 'var(--wait)'], ['Low', ug.Low, 'var(--c2)'], ['unset', ug.unset, 'var(--line-strong)']]
+        .filter(([, v]) => v > 0)
+        .map(([k, v, c]) => `<span style="flex:${v};background:${c}" data-tip="${k}: ${v} open"></span>`).join('')}
+    </div>
+    <div class="seg-legend">
+      <span><span class="k" style="background:var(--esc)"></span>High ${ug.High}</span>
+      <span><span class="k" style="background:var(--wait)"></span>Med ${ug.Medium}</span>
+      <span><span class="k" style="background:var(--c2)"></span>Low ${ug.Low}</span>
+      <span><span class="k" style="background:var(--line-strong)"></span>unset ${ug.unset}</span>
+    </div>` : '';
+  let detailCard = '';
+  if (pd && pd.bySource) {
+    const wdNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const wdEntries = (pd.byWeekday || []).map((v, i) => [wdNames[i], v]);
+    const srcEntries = Object.entries(pd.bySource).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    detailCard = `<div class="dash-card" data-card="detail"><span class="placard">Intercom detail · ${P}d</span>
+      <div class="detail-grid">
+        <div><span class="placard">${P === 7 && ic.byDay ? 'new · last 7 days' : 'new conversations by weekday'}</span>${
+          P === 7 && ic.byDay ? miniBars(ic.byDay.map(d => [d.label, d.count])) : miniBars(wdEntries)}</div>
+        <div><span class="placard">by channel</span>${miniBars(srcEntries)}</div>
+        <div><span class="placard">top open tags (raw)</span>${tgs.length ? miniBars(tgs.map(t => [t.name, t.open])) : '<div class="att-empty">no tags on open conversations</div>'}</div>
+        <div><span class="placard">urgency · quality · fin ai</span>
+          ${ugBar}
+          <div class="kv-row"><span>Reopen rate (closed, ${P}d)</span><b>${pd.reopenRatePct != null ? pd.reopenRatePct + '%' : '—'}</b></div>
+          <div class="kv-row"><span>Fin participated (opened, ${P}d)</span><b>${pd.finPct != null ? pd.finPct + '%' : '—'}</b></div>
+          <div class="kv-row"><span>Fin routed to team</span><b>${pd.finRouted ?? '—'}</b></div>
+          <div class="kv-row"><span>Priority conversations opened</span><b>${pd.priorityCount ?? '—'}</b></div>
+          <div class="kv-row"><span>Conversations sampled (90d)</span><b>${ic.sampled ?? '—'}</b></div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // ── Automation registry — COMMANDS order, enriched from the ledger ──
+  const byId = new Map((au.commands || []).map(c => [c.id, c]));
+  const regRows = COMMANDS.map(cmd => {
+    const s = byId.get(cmd.id);
+    const last = s && s.lastRun;
+    const lastTxt = last
+      ? `<span class="g" style="color:${last.status === 'done' ? 'var(--ok)' : last.status === 'error' ? 'var(--esc)' : 'var(--faint)'}">${last.status === 'done' ? '●' : last.status === 'error' ? '✕' : '□'}</span>${fmtClock(last.ts)}${last.runBy ? ' · ' + escapeHtml(last.runBy) : ''}`
+      : '<span style="color:var(--faint)">never</span>';
+    return `<div class="auto-row">
+      <span class="auto-name">/ops:${cmd.id}</span>
+      <span class="auto-last">${lastTxt}</span>
+      <span class="auto-dim">${s ? s.runs7d : 0}</span>
+      <span class="auto-dim">${s && s.successRate != null ? s.successRate + '%' : '—'}</span>
+      <span class="auto-dim">${s && s.medianMs != null ? fmtDur(s.medianMs) : '—'}</span>
+      <button class="auto-open" type="button" data-open-cmd="${cmd.id}">${cmd.requiresUrl ? 'Open' : 'Run'}</button>
+    </div>`;
+  }).join('');
+  const registry = `<div class="dash-card" data-card="registry">
+    <span class="placard">Automations · ledger of last ${au.ledgerSize || 0} runs</span>
+    <div class="auto-row head">
+      <span class="placard">command</span><span class="placard">last run</span>
+      <span class="placard">7d</span><span class="placard">success</span><span class="placard">median</span><span></span>
+    </div>${regRows}</div>`;
+
+  // ── Recent triage — outcomes at a glance, click through for full reasoning ──
+  const triRuns = (historyData || []).filter(h => h.command === 'triage').slice(0, 6);
+  const triRows = triRuns.map(h => {
+    const o = OUTCOMES[detectOutcome(h)];
+    const enr = enrichRun(h);
+    const label = enr ? [enr.company, enr.summary].filter(Boolean).join(' — ') : (h.url || 'no url');
+    return `<div class="att-row" data-run="${h.id}" style="cursor:pointer">
+      <span class="att-src" style="color:${o.color};border-color:${o.color}">${o.glyph} ${escapeHtml(o.label.toUpperCase())}</span>
+      <span class="att-age" style="color:var(--faint)">${fmtClock(h.timestamp)}</span>
+      <a class="att-txt" title="Open the full run — classification, causes, KB matches — in Console">${escapeHtml(label)}</a>
+    </div>`;
+  }).join('');
+  const attention = `<div class="dash-card" data-card="triage"><span class="placard">Recent triage · click for full reasoning</span>
+    ${triRows || '<div class="att-empty">No triage runs yet. Run /ops:triage on a conversation — its diagnosis, likely causes and KB matches land here, click-through to the full reasoning in Console.</div>'}
+  </div>`;
+
+  // ── Workflow states — Intercom TICKET states preferred; tag-matching fallback ──
+  const useTickets = !!(ic.ticketStates && ic.ticketStates.length);
+  const wfs = useTickets
+    ? ic.ticketStates.slice(0, 9)
+    : (ic.workflowStates || []).filter(s => !(s.key === 'escother' && s.open === 0 && s.total === 0));
+  const wfMax = Math.max(1, ...wfs.map(s => s.open));
+  const wfRows = wfs.map(s => `
+    <div class="bl-row tag${/escalat/i.test(s.label) && s.open > 0 ? ' hot' : ''}">
+      <span title="${escapeHtml(s.label)} — ${s.total} in 90d">${escapeHtml(s.label)}</span>
+      <div class="bl-bar" style="width:${Math.round(100 * s.open / wfMax)}%" data-tip="${escapeHtml(s.label)}: ${s.open} open · ${s.total} in 90d"></div>
+      <span class="bl-count">${s.open}</span>
+    </div>`).join('');
+  const tagCard = `<div class="dash-card" data-card="states"><span class="placard">Ticket states · open${useTickets && ic.ticketsInfo ? ` · ${ic.ticketsInfo.open} of ${ic.ticketsInfo.total90d}` : ''}</span>
+    ${ic.status === 'ok' && wfs.length ? wfRows + `<div class="bl-note">${useTickets
+      ? 'From Intercom ticket states · hover for 90d totals.'
+      : ic.ticketStates ? 'No Intercom tickets found in 90d — your states likely live elsewhere (conversation attributes?). Showing tag-based matching meanwhile.'
+      : 'Tickets fetch failed — showing tag-based states. Check the app permission / token.'}</div>`
+    : `<div class="att-empty">${ic.status === 'ok' ? 'No ticket-state data yet — Refresh after the next collect.' : 'Intercom unavailable'}</div>`}
+  </div>`;
+
+  // ── Footer — source health, freshness, identity ──
+  const chip = (name, s) => `<span class="src-chip" data-st="${s ? s.status : 'error'}" title="${escapeHtml((s && s.detail) || 'ok')}">
+    <span class="lamp"></span>${name}</span>`;
+  const foot = `<div class="dash-foot">
+    ${chip('intercom', ic)}${chip('jira', jr)}${chip(sl.via === 'mcp' ? 'slack · mcp' : 'slack', sl)}
+    <span>updated ${fmtAgo(m.generatedAt)} · ${Math.round(m.tookMs / 1000)}s pull${m.refreshing ? ' · refreshing…' : ''}</span>
+    <button class="head-btn" type="button" onclick="refreshDashboard(this)">Refresh</button>
+    <span style="margin-left:auto">runs signed as</span>
+    <input class="dash-name-input" id="dashName" placeholder="your name"
+           value="${escapeHtml(loadPrefs().userName || '')}" maxlength="40" />
+  </div>`;
+
+  root.innerHTML = `
+    ${toolbar}
+    <div class="dash-row stats">${stats}</div>
+    <div class="dash-sect">Right now</div>
+    <div class="dash-row now">${nrCard}${slCard}${backlogCard}</div>
+    <div class="dash-sect">Trends · 12 weeks</div>
+    <div class="dash-row charts">${charts}</div>
+    <div class="dash-row split">${trendCard}${jiraCard}</div>
+    <div class="dash-sect">Team · states · triage</div>
+    <div class="dash-row split3">${team}${tagCard}${attention}</div>
+    ${detailCard ? `<div class="dash-sect">Detail · ${P}d</div><div class="dash-row">${detailCard}</div>` : ''}
+    <div class="dash-sect">Automations</div>
+    <div class="dash-row">${registry}</div>
+    ${foot}`;
+
+  // Customize mode: hide/restore cards (persisted per browser)
+  const hiddenNow = loadPrefs().hiddenCards || [];
+  root.querySelectorAll('[data-card]').forEach(el => {
+    if (hiddenNow.includes(el.dataset.card)) { el.remove(); return; }
+    if (dashCustom) {
+      el.style.position = 'relative';
+      const b = document.createElement('button');
+      b.className = 'card-x';
+      b.type = 'button';
+      b.textContent = '×';
+      b.title = 'Hide this card';
+      b.addEventListener('click', e => {
+        e.stopPropagation();
+        savePrefs({ hiddenCards: [...(loadPrefs().hiddenCards || []), el.dataset.card] });
+        renderDashboard(dashData);
+      });
+      el.appendChild(b);
+    }
+  });
+  const cb = root.querySelector('#dashCustomBtn');
+  if (cb) cb.addEventListener('click', () => { dashCustom = !dashCustom; renderDashboard(dashData); });
+  root.querySelectorAll('[data-restore]').forEach(ch => ch.addEventListener('click', () => {
+    savePrefs({ hiddenCards: (loadPrefs().hiddenCards || []).filter(x => x !== ch.dataset.restore) });
+    renderDashboard(dashData);
+  }));
+  root.querySelectorAll('[data-ts]').forEach(h => h.addEventListener('click', () => {
+    const cur = loadPrefs().teamSort || { key: 'open', dir: -1 };
+    const key = h.dataset.ts;
+    savePrefs({ teamSort: { key, dir: cur.key === key ? -cur.dir : (key === 'teammate' ? 1 : -1) } });
+    renderDashboard(dashData);
+  }));
+
+  root.querySelectorAll('[data-run]').forEach(row => {
+    row.addEventListener('click', () => {
+      const h = historyData.find(x => x.id === row.dataset.run);
+      if (h) { setView('console'); openRun(h); }
+    });
+  });
+
+  root.querySelectorAll('[data-period]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      savePrefs({ dashPeriod: Number(btn.dataset.period) });
+      renderDashboard(m); // client-side re-slice — no refetch needed
+    });
+  });
+
+  root.querySelectorAll('[data-open-cmd]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cmd = COMMANDS.find(c => c.id === btn.dataset.openCmd);
+      setView('console');
+      selectCommand(cmd.id);
+      if (cmd.requiresUrl) { $('urlInput').focus(); toast(`Paste a URL to run /ops:${cmd.id}`); }
+      else tryRun();
+    });
+  });
+  const nameEl = root.querySelector('#dashName');
+  nameEl.addEventListener('input', debounce(() => savePrefs({ userName: nameEl.value.trim() }), 250));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Init
+// ═══════════════════════════════════════════════════════════════════════════
+function init() {
+  buildCmdStrip();
+  renderChips();
+
+  const prefs = loadPrefs();
+  if (prefs.specs) $('specsInput').value = prefs.specs;
+  if (prefs.url2) $('url2Input').value = prefs.url2;
+  if (prefs.selectedCmd && COMMANDS.some(c => c.id === prefs.selectedCmd)) selectCommand(prefs.selectedCmd);
+  else selectCommand('triage');
+  if (prefs.ledgerWidth) setLedgerWidth(prefs.ledgerWidth, false);
+  setOutputScale(prefs.outputScale || 1, false);
+
+  initResizer();
+  updateUrlUi();
+  loadHistory();
+
+  $('viewConsoleBtn').addEventListener('click', () => setView('console'));
+  $('viewDashBtn').addEventListener('click', () => setView('dash'));
+  // #dash deep-links straight to the dashboard (bookmarkable; overrides prefs)
+  if (location.hash === '#dash' || prefs.view === 'dash') setView('dash', false);
+
+  const urlInput = $('urlInput');
+  urlInput.addEventListener('input', updateUrlUi);
+  urlInput.addEventListener('paste', () => setTimeout(updateUrlUi, 0));
+  urlInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); tryRun(); }
+    if (e.key === 'ArrowUp' && !urlInput.value.trim()) {
+      const last = loadPrefs().lastUrl || (historyData.find(h => h.url) || {}).url;
+      if (last) { e.preventDefault(); urlInput.value = last; updateUrlUi(); }
+    }
+  });
+  urlInput.focus();
+
+  $('retryBtn').addEventListener('click', () => { if (lastRunParams) replayRun(lastRunParams); });
+  $('pvCancel').addEventListener('click', closePreview);
+  $('pvConfirm').addEventListener('click', confirmPreview);
+  $('previewScrim').addEventListener('click', e => { if (e.target === $('previewScrim')) closePreview(); });
+
+  $('specsInput').addEventListener('input', debounce(() => savePrefs({ specs: $('specsInput').value }), 250));
+  $('url2Input').addEventListener('input', debounce(() => savePrefs({ url2: $('url2Input').value }), 250));
+
+  $('runBtn').addEventListener('click', tryRun);
+  $('stopBtn').addEventListener('click', stopRun);
+  $('ledgerToggle').addEventListener('click', () => toggleLedger());
+
+  $('copyOutputBtn').addEventListener('click', async () => {
+    const text = [...streamBlocks, streamTrailing].filter(Boolean).join('\n\n');
+    toast(await copyText(text) ? 'Output copied' : 'Copy failed');
+  });
+  $('clearBtn').addEventListener('click', () => {
+    if (currentRunId) return;
+    streamBlocks = []; streamTrailing = ''; stderrBuffer = '';
+    finalRendered = false;
+    $('retryBtn').hidden = true;
+    $('terminal').innerHTML = '';
+    document.querySelectorAll('.stderr-block').forEach(el => el.remove());
+    $('readerBody').hidden = true;
+    $('readerHead').hidden = true;
+    $('emptyState').hidden = false;
+    selectedHistoryId = null;
+    renderLedger();
+  });
+
+  const filter = $('ledgerFilter');
+  filter.addEventListener('input', debounce(() => renderLedger(), 120));
+  $('clearAllBtn').addEventListener('click', clearAllRuns);
+
+  document.addEventListener('keydown', e => {
+    // Preview modal traps shortcuts — Esc cancels, nothing else fires.
+    if (previewOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closePreview(); }
+      return;
+    }
+    const inField = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+
+    if (!inField && e.key === '/') {
+      e.preventDefault();
+      urlInput.focus();
+      urlInput.select();
+      return;
+    }
+    if (!inField && /^[1-6]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const cmd = COMMANDS[Number(e.key) - 1];
+      if (cmd) { e.preventDefault(); selectCommand(cmd.id); }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); tryRun(); return; }
+    if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) { e.preventDefault(); setOutputScale(currentScale() + SCALE_STEP); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key === '-') { e.preventDefault(); setOutputScale(currentScale() - SCALE_STEP); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key === '0') { e.preventDefault(); setOutputScale(1); return; }
+    if (e.key === 'Escape') {
+      if (currentRunId) { stopRun(); return; }
+      if (document.body.classList.contains('ledger-open')) toggleLedger(false);
+    }
+  });
+
+  // Refresh ledger clocks every 30s while idle
+  setInterval(() => { if (!currentRunId) renderLedger(); }, 30000);
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+</script>
+<!-- dashboard metrics: see ui/METRICS.md -->
+</body>
+</html>

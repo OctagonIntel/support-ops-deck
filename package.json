@@ -1,0 +1,14 @@
+{
+  "name": "support-ops-deck",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local-first support operations console + metrics dashboard (Intercom · Jira · Slack), with an AI command runner powered by Claude Code",
+  "scripts": {
+    "start": "node ui/server.js",
+    "demo": "node ui/demo-data.js && node ui/server.js --demo",
+    "collect": "node ui/collector.js --once --verbose"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

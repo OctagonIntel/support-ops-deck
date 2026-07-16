@@ -1,0 +1,10 @@
+{
+  "port": 3131,
+  "intercomAppId": "abc12345",
+  "jiraHost": "https://your-org.atlassian.net",
+  "jiraProjects": ["SUP", "ENG"],
+  "slackChannelId": "C0XXXXXXXXX",
+  "slackWorkspace": "your-workspace.slack.com",
+  "teamExclude": ["Name Of CS Teammate To Exclude"],
+  "workHours": { "utcOffset": 0, "startH": 9, "endH": 17, "days": [1, 2, 3, 4, 5] }
+}

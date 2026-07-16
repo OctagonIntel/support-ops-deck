@@ -1,0 +1,19 @@
+# Instance secrets & workspace specifics — NEVER commit
+config.json
+ui/.metrics-auth.json
+
+# Runtime data (contains real conversation/ticket content when live)
+ui/metrics.json
+ui/history.json
+ui/metrics-history.jsonl
+ui/slack-metrics.json
+
+# Your private command playbooks (commands/README.md and the example stay)
+commands/*.md
+!commands/README.md
+!commands/triage.example.md
+
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
